@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,7 +106,7 @@ fun LocalScreen(
         }
 
         val shown = if (filter == "全部") videos else videos.filter { it.ext == filter }
-        SectionTitle("共 ${shown.size} 个视频", accent = accent,
+        SectionTitle("共 ${shown.size} 个视频",
             trailing = { Text("点击即播", color = PulseColors.Muted, fontSize = 10.sp) })
 
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {

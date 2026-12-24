@@ -285,7 +285,7 @@ class RtspRecorder(private val url: String) : StreamRecorder {
 
     private fun readLine(input: InputStream): String? {
         val sb = StringBuilder()
-        var b: Int
+        var b = -1
         while (input.read().also { b = it } >= 0) {
             if (b == 10) break
             if (b != 13) sb.append(b.toChar())

@@ -55,6 +55,7 @@ fun StreamScreen(
     onCopy: (String, String) -> Unit,
     onRecheck: () -> Unit,
     onCopyOnline: () -> Unit,
+    onRecToggle: (StreamEntity) -> Unit,
     onGoFavorites: () -> Unit,
     onSetAutoPaste: (Boolean) -> Unit,
     onBatchImport: (List<String>) -> Unit

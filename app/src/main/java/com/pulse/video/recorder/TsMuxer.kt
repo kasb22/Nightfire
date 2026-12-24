@@ -16,21 +16,21 @@ class TsMuxer(private val out: OutputStream) {
     fun writePatPmt(pts90k: Long) {
         val pat = byteArrayOf(
             0x00, // pointer_field
-            0x00, 0xB0, 0x0D, // table_id=0, section_syntax_indicator=1, length=13
-            0x00, 0x01, 0xC1, 0x00, 0x00, // transport_stream_id=1, version
+            0x00, 0xB0.toByte(), 0x0D, // table_id=0, section_syntax_indicator=1, length=13
+            0x00, 0x01, 0xC1.toByte(), 0x00, 0x00, // transport_stream_id=1, version
             0x00, 0x01, // section_number, last_section_number
             0x00, 0x01, 0x00, 0x00, // program_number=1, PMT PID=0x1000
             0x00, 0x00, 0x00, 0x00 // CRC32 占位（大多数播放器容忍）
         )
         val pmt = byteArrayOf(
             0x00, // pointer_field
-            0x02, 0xB0, 0x17, // table_id=2, length=23
-            0x00, 0x01, 0xC1, 0x00, 0x00,
+            0x02, 0xB0.toByte(), 0x17, // table_id=2, length=23
+            0x00, 0x01, 0xC1.toByte(), 0x00, 0x00,
             0x00, 0x01, // program_number=1
-            0xE1, 0x00, // PCR PID=0x0100
-            0xF0, 0x0A, // program_info_length=0
-            0x1B, 0xE1, 0x00, 0xF0, 0x00, // stream_type H264, PID=0x0100
-            0x0F, 0xE1, 0x01, 0xF0, 0x00, // stream_type AAC ADTS, PID=0x0101
+            0xE1.toByte(), 0x00, // PCR PID=0x0100
+            0xF0.toByte(), 0x0A, // program_info_length=0
+            0x1B, 0xE1.toByte(), 0x00, 0xF0.toByte(), 0x00, // stream_type H264, PID=0x0100
+            0x0F, 0xE1.toByte(), 0x01, 0xF0.toByte(), 0x00, // stream_type AAC ADTS, PID=0x0101
             0x00, 0x00, 0x00, 0x00 // CRC32 占位
         )
         writeTsPacket(0x0000, pat, pusi = true, cc = ccPat++, pcr = pts90k)
@@ -68,7 +68,7 @@ class TsMuxer(private val out: OutputStream) {
         header[3] = streamId.toByte()
         val lenField = if (pesLen > 0xFFFF) 0 else pesLen
         header[4] = (lenField ushr 8).toByte(); header[5] = lenField.toByte()
-        header[6] = 0x80; header[7] = 0x80; header[8] = 0x05
+        header[6] = 0x80.toByte(); header[7] = 0x80.toByte(); header[8] = 0x05
         header[9] = (((pts ushr 30) and 0x07) shl 1 or 0x21).toByte()
         header[10] = ((pts ushr 22) and 0xFF).toByte()
         header[11] = (((pts ushr 15) and 0x7F) shl 1 or 0x01).toByte()
@@ -98,7 +98,7 @@ class TsMuxer(private val out: OutputStream) {
     private fun writeTsPacket(pid: Int, data: ByteArray, pusi: Boolean, cc: Int, pcr: Long?) {
         val hasAdaptation = pcr != null || data.size < 184
         val payloadLen = if (hasAdaptation) minOf(data.size, 183) else 184
-        val packet = ByteArray(188) { 0xFF }
+        val packet = ByteArray(188) { 0xFF.toByte() }
         packet[0] = 0x47
         packet[1] = ((if (pusi) 0x40 else 0x00) or ((pid ushr 8) and 0x1F)).toByte()
         packet[2] = (pid and 0xFF).toByte()

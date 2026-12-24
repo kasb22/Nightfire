@@ -21,12 +21,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
@@ -73,6 +76,7 @@ import com.pulse.video.ui.screens.SettingsScreen
 import com.pulse.video.ui.screens.StreamScreen
 import com.pulse.video.ui.screens.formatBytes
 import com.pulse.video.ui.theme.PulseColors
+import com.pulse.video.ui.theme.PulseTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
@@ -256,8 +260,8 @@ class MainActivity : ComponentActivity() {
                         "local" to "本地" to Icons.Filled.Folder,
                         "stream" to "直播流" to Icons.Filled.Videocam,
                         "favorites" to "收藏" to Icons.Filled.Star,
-                        "record" to "录制" to Icons.Filled.FiberManualRecord,
-                        "player" to "播放" to Icons.Filled.PlayCircle,
+                        "record" to "录制" to Icons.Rounded.FiberManualRecord,
+                        "player" to "播放" to Icons.Rounded.PlayCircle,
                         "settings" to "设置" to Icons.Filled.Settings
                     )
                     tabs.forEach { (pair, icon) ->
@@ -284,7 +288,7 @@ class MainActivity : ComponentActivity() {
                         onAdd = { addStream(it) }, onPlay = { playStream(it) },
                         onToggleFav = { scope.launch { db.streamDao().setFavorite(it.url, !it.favorite) } },
                         onCopy = { label, text -> ClipboardMonitor.writeSilently(context, text); toast("已复制$label") },
-                        onRecheck = { recheckAll() }, onCopyOnline = { copyOnline() },
+                        onRecheck = { recheckAll() }, onCopyOnline = { copyOnline() }, onRecToggle = { s -> if (activeRecs.containsKey(s.url)) RecordService.stop(context, s.url) else if (bgRecord) RecordService.start(context, listOf(s)) else toast("请先开启后台录制服务") },
                         onGoFavorites = { tab = "favorites" },
                         onSetAutoPaste = { v -> autoPaste = v; Prefs.setAutoPaste(context, v) },
                         onBatchImport = { urls ->
