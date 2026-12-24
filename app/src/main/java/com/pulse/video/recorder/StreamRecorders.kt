@@ -1,7 +1,7 @@
 package com.pulse.video.recorder
 
 import android.net.Uri
-import androidx.media3.common.DataSpec
+import androidx.media3.datasource.DataSpec
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.rtmp.RtmpDataSource
 import kotlinx.coroutines.Dispatchers
@@ -110,7 +110,7 @@ class RtmpRecorder(private val url: String) : StreamRecorder {
                 source.open(DataSpec(Uri.parse(url)))
                 val buf = ByteArray(64 * 1024)
                 while (coroutineContext.isActive) {
-                    val n = source.read(buf)
+                    val n = source.read(buf, 0, buf.size)
                     if (n <= 0) break
                     out.write(buf, 0, n)
                 }

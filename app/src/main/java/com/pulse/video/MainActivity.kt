@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
     private fun clipboardImport(urls: List<String>, autoPlay: Boolean) {
         if (!Prefs.autoPaste(this)) return
         val dao = PulseApp.db(this).streamDao()
-        PulseApp.appScope.launch(Dispatchers.IO) {
+        (application as PulseApp).appScope.launch(Dispatchers.IO) {
             var first: StreamEntity? = null
             urls.forEach { url ->
                 val proto = StreamTools.detectProtocol(url)
@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
         var player by remember { mutableStateOf<Player?>(null) }
 
         LaunchedEffect(Unit) {
-            controller = MediaController.Builder(context, PlaybackService.sessionToken(context)).await()
+            controller = MediaController.Builder(context, PlaybackService.sessionToken(context)).build().await()
             player = controller
             launch(Dispatchers.IO) {
                 ClipboardMonitor.startLoop(
@@ -342,7 +342,7 @@ class MainActivity : ComponentActivity() {
                 if (activeRecs.isNotEmpty()) {
                     val totalBytes = activeRecs.values.sumOf { it.bytes }
                     Row(
-                        Modifier.align(Alignment.TopCenter).padding(top = 6.dp, horizontal = 12.dp)
+                        Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 6.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFF7F1D3D).copy(alpha = 0.95f))
                             .border(1.dp, PulseColors.Live, RoundedCornerShape(10.dp))
