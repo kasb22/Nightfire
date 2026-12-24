@@ -63,7 +63,7 @@ fun LocalScreen(
 
     suspend fun doScan() {
         scanning = true
-        videos = VideoScanner.scan(context)
+        videos = runCatching { VideoScanner.scan(context) }.getOrDefault(emptyList<LocalVideo>())
         scanning = false
     }
 

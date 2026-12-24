@@ -16,9 +16,37 @@ class PulseApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        installCrashLogger()
         db = Room.databaseBuilder(this, AppDatabase::class.java, "pulse_player.db")
             .fallbackToDestructiveMigration()
             .build()
+    }
+
+    private fun installCrashLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { saveCrashLog(e) }
+            previous?.uncaughtException(t, e)
+        }
+    }
+
+    private fun saveCrashLog(e: Throwable) {
+        val text = android.util.Log.getStackTraceString(e)
+        runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "nightfire_crash.txt")
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                }
+                contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)?.let { uri ->
+                    contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }
+            } else {
+                val dir = getExternalFilesDir(null) ?: filesDir
+                java.io.File(dir, "nightfire_crash.txt").writeText(text)
+            }
+        }
     }
 
     companion object {

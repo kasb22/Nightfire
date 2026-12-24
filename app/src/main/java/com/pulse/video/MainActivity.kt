@@ -86,7 +86,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
 
     private var controller: MediaController? = null
-    var currentTheme by mutableStateOf(Prefs.theme(this))
+    var currentTheme by mutableStateOf("deep")
         private set
     var currentTitle by mutableStateOf("未选择片源")
         private set
@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        currentTheme = Prefs.theme(this)
         enableEdgeToEdge()
         requestPermissionsIfNeeded()
         setContent {
@@ -195,8 +196,10 @@ class MainActivity : ComponentActivity() {
         var player by remember { mutableStateOf<Player?>(null) }
 
         LaunchedEffect(Unit) {
-            controller = MediaController.Builder(context, PlaybackService.sessionToken(context)).buildAsync().await()
-            player = controller
+            runCatching {
+                controller = MediaController.Builder(context, PlaybackService.sessionToken(context)).buildAsync().await()
+                player = controller
+            }
             launch(Dispatchers.IO) {
                 ClipboardMonitor.startLoop(
                     context,
