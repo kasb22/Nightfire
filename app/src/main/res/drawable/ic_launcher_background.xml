@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Dark night base -->
+    <path
+        android:fillColor="#07060A"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Warm ember glow -->
+    <path
+        android:fillColor="#3B1118"
+        android:pathData="M54,0 A54,54 0 1,1 53.99,0 Z"
+        android:fillAlpha="0.55" />
+    <path
+        android:fillColor="#1A0B10"
+        android:pathData="M54,12 A42,42 0 1,1 53.99,12 Z"
+        android:fillAlpha="0.75" />
+    <!-- Subtle tech grid -->
+    <path
+        android:strokeColor="#FF8C5A"
+        android:strokeAlpha="0.07"
+        android:strokeWidth="0.3"
+        android:pathData="M27,0V108 M54,0V108 M81,0V108 M0,27H108 M0,54H108 M0,81H108" />
+    <!-- Faint wine-red outer ring -->
+    <path
+        android:strokeColor="#9E3B48"
+        android:strokeAlpha="0.22"
+        android:strokeWidth="0.35"
+        android:pathData="M54,6.4 A47.6,47.6 0 1,1 53.99,6.4 Z" />
+</vector>
