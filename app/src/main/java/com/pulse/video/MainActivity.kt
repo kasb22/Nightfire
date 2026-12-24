@@ -195,7 +195,7 @@ class MainActivity : ComponentActivity() {
         var player by remember { mutableStateOf<Player?>(null) }
 
         LaunchedEffect(Unit) {
-            controller = MediaController.Builder(context, PlaybackService.sessionToken(context)).build().await()
+            controller = MediaController.Builder(context, PlaybackService.sessionToken(context)).buildAsync().await()
             player = controller
             launch(Dispatchers.IO) {
                 ClipboardMonitor.startLoop(
