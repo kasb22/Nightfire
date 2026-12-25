@@ -26,7 +26,8 @@ class FlvRemuxOutputStream(
     private val tempFile = File(context.cacheDir, "nf_remux_${System.nanoTime()}.$format")
     private val muxer = MediaMuxer(
         tempFile.absolutePath,
-        if (format == "ts") MediaMuxer.MUXER_OUTPUT_MPEG_TS else MediaMuxer.MUXER_OUTPUT_MPEG_4
+        if (format == "ts") MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_TS
+        else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
     )
     private val pending = ByteArrayOutputStream()
     private var headerSkipped = false

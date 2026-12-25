@@ -109,7 +109,7 @@ object RtmpProbe {
         var first = true
         while (offset < body.size || first) {
             val len = minOf(chunkSize, body.size - offset)
-            val basic = byteArrayOf((0 shl 6) or (csid and 0x3F))
+            val basic = byteArrayOf((((0 shl 6) or (csid and 0x3F))).toByte())
             out.write(basic)
             if (first) {
                 val header = ByteArray(11)
@@ -232,7 +232,7 @@ object RtmpProbe {
                     while (true) {
                         val len = u16()
                         if (len == 0) {
-                            if (pos + 3 <= data.size && data[pos] == 0x00 && data[pos + 1] == 0x00 && data[pos + 2] == 0x09) pos += 3
+                            if (pos + 3 <= data.size && data[pos] == 0x00.toByte() && data[pos + 1] == 0x00.toByte() && data[pos + 2] == 0x09.toByte()) pos += 3
                             break
                         }
                         if (pos + len > data.size) throw IOException("amf0 eof")
@@ -249,7 +249,7 @@ object RtmpProbe {
                     while (true) {
                         val len = u16()
                         if (len == 0) {
-                            if (pos + 3 <= data.size && data[pos] == 0x00 && data[pos + 1] == 0x00 && data[pos + 2] == 0x09) pos += 3
+                            if (pos + 3 <= data.size && data[pos] == 0x00.toByte() && data[pos + 1] == 0x00.toByte() && data[pos + 2] == 0x09.toByte()) pos += 3
                             break
                         }
                         if (pos + len > data.size) throw IOException("amf0 eof")
@@ -330,7 +330,8 @@ object RtmpProbe {
                     val s1 = readByte() ?: return null
                     val s2 = readByte() ?: return null
                     val s3 = readByte() ?: return null
-                    state.streamId = s0 or (s1 shl 8) or (s2 shl 16) or (s3 shl 24)
+                    state.streamId = (s0.toInt() and 0xFF) or ((s1.toInt() and 0xFF) shl 8) or
+                        ((s2.toInt() and 0xFF) shl 16) or ((s3.toInt() and 0xFF) shl 24)
                     state.timestamp = ts.toLong()
                     if (ts == 0xFFFFFF) state.timestamp = readU32()
                 }
