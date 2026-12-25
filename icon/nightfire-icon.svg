@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="36%" r="74%">
+      <stop offset="0%" stop-color="#3B1118"/>
+      <stop offset="48%" stop-color="#1A0B10"/>
+      <stop offset="100%" stop-color="#07060A"/>
+    </radialGradient>
+    <linearGradient id="flame" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFD27A"/>
+      <stop offset="45%" stop-color="#FF7A3D"/>
+      <stop offset="100%" stop-color="#C8324B"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFB020"/>
+      <stop offset="100%" stop-color="#9E3B48"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF6A3D" stop-opacity="0.30"/>
+      <stop offset="60%" stop-color="#9E3B48" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#FF6A3D" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="14" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Dark night background -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+
+  <!-- Subtle tech grid -->
+  <g stroke="#FF8C5A" stroke-opacity="0.055" stroke-width="1">
+    <path d="M0 128H512M0 256H512M0 384H512M128 0V512M256 0V512M384 0V512"/>
+  </g>
+  <circle cx="256" cy="256" r="226" fill="none" stroke="#9E3B48" stroke-opacity="0.14" stroke-width="1.5" stroke-dasharray="3 11"/>
+
+  <!-- Ember halo -->
+  <circle cx="256" cy="256" r="190" fill="url(#halo)"/>
+
+  <!-- Segmented signal ring -->
+  <g fill="none" stroke-width="11" stroke-linecap="round" filter="url(#glow)">
+    <path d="M 342 107 A 172 172 0 0 1 422.1 211.5" stroke="url(#ring)"/>
+    <path d="M 422.1 300.5 A 172 172 0 0 1 342 405" stroke="url(#ring)"/>
+    <path d="M 170 405 A 172 172 0 0 1 89.9 300.5" stroke="url(#ring)"/>
+    <path d="M 89.9 211.5 A 172 172 0 0 1 170 107" stroke="url(#ring)"/>
+  </g>
+
+  <!-- Rounded play triangle (flame core) -->
+  <path d="M 206 170 Q 190 160 190 178 L 190 334 Q 190 352 206 342 L 344 268 Q 362 256 344 244 Z"
+        fill="url(#flame)" filter="url(#glow)"/>
+
+  <!-- Pulse heartbeat cut through the play triangle (negative space) -->
+  <path d="M 158 256 H 204 L 224 226 L 246 288 L 266 256 H 300"
+        fill="none" stroke="#0A070C" stroke-width="11" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M 216 256 H 244 L 258 232 L 274 278 L 288 256 H 312"
+        fill="none" stroke="#FFE7CC" stroke-opacity="0.88" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>
