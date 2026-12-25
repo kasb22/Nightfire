@@ -359,17 +359,17 @@ fun RecordScreen(
             title = { Text("删除录制记录", color = PulseColors.Text, fontSize = 15.sp) },
             text = { Text("${h.fileName}\n${h.path} · ${formatBytes(h.sizeBytes)}", color = PulseColors.Muted, fontSize = 11.sp) },
             confirmButton = {
-                TextButton(onClick = { onDeleteHistory(h, true); delTarget = null }) {
-                    Text("删除文件和记录", color = PulseColors.Live)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    TextButton(onClick = { onDeleteHistory(h, true); delTarget = null }) {
+                        Text("删除文件和记录", color = PulseColors.Live)
+                    }
+                    TextButton(onClick = { onDeleteHistory(h, false); delTarget = null }) {
+                        Text("仅删除记录（保留文件）", color = accent)
+                    }
+                    TextButton(onClick = { delTarget = null }) {
+                        Text("取消", color = PulseColors.Muted)
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { onDeleteHistory(h, false); delTarget = null }) {
-                    Text("仅删除记录（保留文件）", color = accent)
-                }
-            },
-            neutralButton = {
-                TextButton(onClick = { delTarget = null }) { Text("取消", color = PulseColors.Muted) }
             }
         )
     }
@@ -380,17 +380,17 @@ fun RecordScreen(
             title = { Text("清空录制记录", color = PulseColors.Text, fontSize = 15.sp) },
             text = { Text("共 ${history.size} 条记录。请选择是否同时删除保存目录中的对应文件：", color = PulseColors.Muted, fontSize = 11.sp) },
             confirmButton = {
-                TextButton(onClick = { onClearHistory(true); clearDialog = false }) {
-                    Text("删除全部文件和记录", color = PulseColors.Live)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    TextButton(onClick = { onClearHistory(true); clearDialog = false }) {
+                        Text("删除全部文件和记录", color = PulseColors.Live)
+                    }
+                    TextButton(onClick = { onClearHistory(false); clearDialog = false }) {
+                        Text("仅清空记录（保留文件）", color = accent)
+                    }
+                    TextButton(onClick = { clearDialog = false }) {
+                        Text("取消", color = PulseColors.Muted)
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { onClearHistory(false); clearDialog = false }) {
-                    Text("仅清空记录（保留文件）", color = accent)
-                }
-            },
-            neutralButton = {
-                TextButton(onClick = { clearDialog = false }) { Text("取消", color = PulseColors.Muted) }
             }
         )
     }

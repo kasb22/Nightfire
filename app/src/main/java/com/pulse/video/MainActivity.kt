@@ -172,7 +172,7 @@ class MainActivity : ComponentActivity() {
     fun stopPlayback() {
         controller?.let {
             it.stop()
-            it.clearMediaItem()
+            it.clearMediaItems()
         }
         currentTitle = "未选择片源"
         currentIsLive = false
