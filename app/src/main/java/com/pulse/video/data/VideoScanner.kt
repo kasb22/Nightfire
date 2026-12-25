@@ -3,6 +3,7 @@ package com.pulse.video.data
 import android.content.ContentResolver
 import android.content.Context
 import android.database.ContentObserver
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -19,7 +20,9 @@ object VideoScanner {
         MediaStore.Video.Media.SIZE,
         MediaStore.Video.Media.DURATION,
         MediaStore.Video.Media.MIME_TYPE,
-        MediaStore.Video.Media.RELATIVE_PATH
+        MediaStore.Video.Media.RELATIVE_PATH,
+        MediaStore.Video.Media.WIDTH,
+        MediaStore.Video.Media.HEIGHT
     )
 
     private val SELECTION: String =
@@ -42,9 +45,14 @@ object VideoScanner {
             val durIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             val mimeIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.MIME_TYPE)
             val relIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.RELATIVE_PATH)
+            val wIdx = c.getColumnIndex(MediaStore.Video.Media.WIDTH)
+            val hIdx = c.getColumnIndex(MediaStore.Video.Media.HEIGHT)
             while (c.moveToNext()) {
                 val id = c.getLong(idIdx)
                 val uri = Uri.withAppendedPath(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id.toString())
+                val w = if (wIdx >= 0) c.getInt(wIdx) else 0
+                val h = if (hIdx >= 0) c.getInt(hIdx) else 0
+                val res = if (w > 0 && h > 0) "${w}×${h}" else ""
                 result.add(
                     LocalVideo(
                         id = id,
@@ -53,12 +61,22 @@ object VideoScanner {
                         durationMs = c.getLong(durIdx),
                         mime = c.getString(mimeIdx) ?: "video/*",
                         relativePath = c.getString(relIdx) ?: "",
-                        uri = uri
+                        uri = uri,
+                        resolution = res
                     )
                 )
             }
         }
         result
+    }
+
+    /** 取系统视频缩略图（用于文件夹与视频预览图），失败返回 null 由渐变占位兜底 */
+    suspend fun thumbnail(context: Context, id: Long): Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            MediaStore.Video.Thumbnails.getThumbnail(
+                context.contentResolver, id, MediaStore.Video.Thumbnails.MINI_KIND, null
+            )
+        }.getOrNull()
     }
 
     /** 监听媒体库增删，文件变化后自动重扫 */

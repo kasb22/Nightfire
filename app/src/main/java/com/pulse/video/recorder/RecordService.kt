@@ -47,7 +47,11 @@ class RecordService : Service() {
     private val watchJobs = HashMap<String, Job>()
     private val sessionSeq = HashMap<String, Int>()
     private val manualStopped = HashSet<String>()
-    private val client = OkHttpClient.Builder().build()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -107,10 +111,13 @@ class RecordService : Service() {
         watchJobs.remove(url)?.cancel()
         RecorderRegistry.unmarkWaiting(url)
         val session = ((sessionSeq[url] ?: 0) + 1).also { sessionSeq[url] = it }
+        // 严格按用户所选格式执行（开始录制后锁定）：RTMP 支持 MP4 / TS / FLV，
+        // HLS 与 RTSP 按源容器输出以保证文件可正常播放。
         val fmt = when (protocol) {
-            "RTMP" -> "flv"   // librtmp 输出原始 FLV
-            "RTSP" -> "ts"    // TsMuxer 输出 MPEG-TS
-            else -> Prefs.recordFmt(this).ifEmpty { "ts" }
+            "RTMP" -> Prefs.recordFmt(this).ifEmpty { "mp4" }
+            "RTSP" -> "ts"
+            "HLS" -> if (Prefs.recordFmt(this) == "mp4" && hlsIsFmp4(url)) "mp4" else "ts"
+            else -> Prefs.recordFmt(this).ifEmpty { "mp4" }
         }
         val fileName = StreamTools.buildFileName(room, fmt)
         val mime = when (fmt) {
@@ -144,6 +151,16 @@ class RecordService : Service() {
                 override fun flush() = rawOut.flush()
                 override fun close() = rawOut.close()
             }
+            val out: OutputStream = try {
+                if (protocol == "RTMP" && (fmt == "mp4" || fmt == "ts")) {
+                    FlvRemuxOutputStream(this@RecordService, counting, fmt)
+                } else counting
+            } catch (e: Exception) {
+                runCatching { counting.close() }
+                RecorderRegistry.remove(url)
+                updateNotification()
+                return@launch
+            }
             RecorderRegistry.put(
                 ActiveRecording(url, room, protocol, fileName, startedAt, session = session)
             )
@@ -155,12 +172,12 @@ class RecordService : Service() {
                     "RTSP" -> RtspRecorder(url)
                     else -> throw IOException("不支持的录制协议: $protocol")
                 }
-                recorder.run(counting)
+                recorder.run(out)
             } catch (_: Exception) {
                 // 录制被取消或异常终止
             } finally {
                 if (pending > 0) RecorderRegistry.addBytes(url, pending)
-                runCatching { counting.close() }
+                runCatching { out.close() }
                 val bytes = RecorderRegistry.active.value[url]?.bytes ?: 0
                 val manual = manualStopped.contains(url) || !isActive
                 val reason = if (manual) "手动停止" else "直播间下线"
@@ -209,6 +226,16 @@ class RecordService : Service() {
         watchJobs[url] = job
         updateNotification()
     }
+
+    /** 快速判断 HLS 是否为 fMP4 分片（EXT-X-MAP） */
+    private fun hlsIsFmp4(url: String): Boolean = runCatching {
+        val req = okhttp3.Request.Builder().url(url).get().build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use false
+            val body = resp.body?.string().orEmpty()
+            body.contains("#EXT-X-MAP") && !body.contains("#EXT-X-STREAM-INF")
+        }
+    }.getOrDefault(false)
 
     /** 优先写入用户授权的 SAF 目录；未授权时回退到 Downloads/PulseRecord */
     private fun openOutput(fileName: String, mime: String): Pair<OutputStream, String> {

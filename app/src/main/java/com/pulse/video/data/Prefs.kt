@@ -19,6 +19,9 @@ object Prefs {
     private const val KEY_FOLLOW_AUTO = "follow_auto_urls"
     private const val KEY_FOLLOW_ONLY = "follow_only_urls"
     private const val KEY_REC_LIST = "rec_list_urls"
+    private const val KEY_LOW_LATENCY = "low_latency"
+    private const val KEY_RECONNECT = "reconnect"
+    private const val KEY_HARDWARE = "hardware_decode"
 
     /** 单流跟录覆盖：-1 = 跟随全局，1 = 自动跟录新场，0 = 仅本场 */
     const val FOLLOW_DEFAULT = -1
@@ -40,7 +43,7 @@ object Prefs {
     fun recordDirDisplay(context: Context): String =
         sp(context).getString(KEY_DIR_DISPLAY, null) ?: "Movies/PulseRecord/（未授权目录）"
 
-    fun recordFmt(context: Context): String = sp(context).getString(KEY_FMT, "ts") ?: "ts"
+    fun recordFmt(context: Context): String = sp(context).getString(KEY_FMT, "mp4") ?: "mp4"
     fun setRecordFmt(context: Context, v: String) = sp(context).edit().putString(KEY_FMT, v).apply()
 
     fun recordSliceMin(context: Context): Int = sp(context).getInt(KEY_SLICE, 0)
@@ -54,6 +57,15 @@ object Prefs {
 
     fun autoScan(context: Context): Boolean = sp(context).getBoolean(KEY_AUTO_SCAN, true)
     fun setAutoScan(context: Context, v: Boolean) = sp(context).edit().putBoolean(KEY_AUTO_SCAN, v).apply()
+
+    fun lowLatency(context: Context): Boolean = sp(context).getBoolean(KEY_LOW_LATENCY, true)
+    fun setLowLatency(context: Context, v: Boolean) = sp(context).edit().putBoolean(KEY_LOW_LATENCY, v).apply()
+
+    fun reconnect(context: Context): Boolean = sp(context).getBoolean(KEY_RECONNECT, true)
+    fun setReconnect(context: Context, v: Boolean) = sp(context).edit().putBoolean(KEY_RECONNECT, v).apply()
+
+    fun hardwareDecode(context: Context): Boolean = sp(context).getBoolean(KEY_HARDWARE, true)
+    fun setHardwareDecode(context: Context, v: Boolean) = sp(context).edit().putBoolean(KEY_HARDWARE, v).apply()
 
     fun theme(context: Context): String = sp(context).getString(KEY_THEME, "deep") ?: "deep"
     fun setTheme(context: Context, v: String) = sp(context).edit().putString(KEY_THEME, v).apply()

@@ -15,8 +15,8 @@ android {
         applicationId = "com.pulse.video"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     buildTypes {
@@ -68,6 +68,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-rtmp:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-session:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-ui-compose-material3:$media3")
 
     // Room：流地址、收藏、录制记录

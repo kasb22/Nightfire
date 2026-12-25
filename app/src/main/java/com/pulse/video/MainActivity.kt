@@ -53,6 +53,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import android.view.WindowManager
+import android.media.AudioManager
+import kotlinx.coroutines.flow.first
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -93,6 +96,8 @@ class MainActivity : ComponentActivity() {
     var currentIsLive by mutableStateOf(false)
         private set
     var currentUrl by mutableStateOf("")
+        private set
+    var playStartedAt by mutableStateOf(0L)
         private set
     var toastText by mutableStateOf("")
         private set
@@ -167,6 +172,7 @@ class MainActivity : ComponentActivity() {
         currentTitle = title
         currentIsLive = isLive
         currentUrl = uriOrUrl
+        playStartedAt = System.currentTimeMillis()
     }
 
     fun stopPlayback() {
@@ -196,9 +202,13 @@ class MainActivity : ComponentActivity() {
 
         var tab by remember { mutableStateOf("local") }
         var playerReturnTab by remember { mutableStateOf("stream") }
+        var localFolder by remember { mutableStateOf<String?>(null) }
         var landscape by remember { mutableStateOf(false) }
         var autoPaste by remember { mutableStateOf(Prefs.autoPaste(context)) }
         var autoScan by remember { mutableStateOf(Prefs.autoScan(context)) }
+        var lowLatency by remember { mutableStateOf(Prefs.lowLatency(context)) }
+        var reconnect by remember { mutableStateOf(Prefs.reconnect(context)) }
+        var hardware by remember { mutableStateOf(Prefs.hardwareDecode(context)) }
         var bgRecord by remember { mutableStateOf(Prefs.bgRecord(context)) }
         var autoFollow by remember { mutableStateOf(Prefs.autoFollow(context)) }
         var showBanner by remember { mutableStateOf(Prefs.showRecBanner(context)) }
@@ -206,6 +216,11 @@ class MainActivity : ComponentActivity() {
         var recList by remember { mutableStateOf(Prefs.recList(context)) }
         var now by remember { mutableStateOf(System.currentTimeMillis()) }
         var player by remember { mutableStateOf<Player?>(null) }
+        var playing by remember { mutableStateOf(false) }
+        var positionMs by remember { mutableStateOf(0L) }
+        var durationMs by remember { mutableStateOf(0L) }
+        var speed by remember { mutableStateOf(1f) }
+        var lastCheck by remember { mutableStateOf(0L) }
 
         LaunchedEffect(Unit) {
             runCatching {
@@ -225,6 +240,22 @@ class MainActivity : ComponentActivity() {
             while (true) {
                 delay(1000)
                 now = System.currentTimeMillis()
+                controller?.let { c ->
+                    playing = c.isPlaying
+                    positionMs = c.currentPosition.coerceAtLeast(0)
+                    val d = c.duration
+                    durationMs = if (d > 0 && d != Long.MAX_VALUE) d else 0L
+                }
+                if (now - lastCheck > 30_000) {
+                    lastCheck = now
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            PulseApp.db(context).streamDao().observeAll().first().forEach { s ->
+                                db.streamDao().setOnline(s.url, StreamTools.probeOnline(s.url, s.protocol))
+                            }
+                        }
+                    }
+                }
             }
         }
         LaunchedEffect(toastText) {
@@ -366,11 +397,16 @@ class MainActivity : ComponentActivity() {
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
                 when (tab) {
-                    "local" -> LocalScreen(accent) { uri, name ->
-                        playerReturnTab = "local"
-                        playMedia(uri.toString(), name, isLive = false)
-                        setTab("player")
-                    }
+                    "local" -> LocalScreen(
+                        accent = accent,
+                        currentFolder = localFolder,
+                        onFolderChange = { localFolder = it },
+                        onPlay = { uri, name ->
+                            playerReturnTab = "local"
+                            playMedia(uri.toString(), name, isLive = false)
+                            setTab("player")
+                        }
+                    )
                     "stream" -> StreamScreen(
                         streams = streams, accent = accent, autoPaste = autoPaste,
                         activeRecs = activeRecs, recList = recList,
@@ -387,6 +423,19 @@ class MainActivity : ComponentActivity() {
                         onBatchImport = { urls ->
                             urls.forEach { addStream(it) }
                             toast("已批量导入 ${urls.size} 条流")
+                        },
+                        onAddFavorite = { url ->
+                            val proto = StreamTools.detectProtocol(url)
+                            if (proto == "UNKNOWN") {
+                                toast("无法识别协议，仅支持 m3u8 / rtmp:// / rtsp://")
+                            } else {
+                                scope.launch(Dispatchers.IO) {
+                                    db.streamDao().insert(StreamEntity(url, StreamTools.extractRoom(url), proto))
+                                    db.streamDao().setFavorite(url, true)
+                                    db.streamDao().setOnline(url, StreamTools.probeOnline(url, proto))
+                                    withContext(Dispatchers.Main) { toast("已加入收藏") }
+                                }
+                            }
                         }
                     )
                     "favorites" -> FavoritesScreen(favorites, accent,
@@ -410,6 +459,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onAutoFollowDefault = { v ->
                             autoFollow = v
+                            Prefs.setAutoFollow(context, v)
                             recTargets().forEach { RecordService.onFollowChanged(context, it) }
                             toast(if (v) "全局默认已开启：新场自动跟录" else "全局默认已关闭：下线即停止")
                         },
@@ -426,32 +476,81 @@ class MainActivity : ComponentActivity() {
                         onToast = { toast(it) },
                         onDirChanged = { recDir = it }
                     )
-                    "player" -> PlayerScreen(
-                        player = player, title = currentTitle, isLive = currentIsLive,
-                        recording = activeRecs.containsKey(currentUrl), accent = accent,
-                        onBack = { setTab(playerReturnTab) },
-                        onCopyUrl = { ClipboardMonitor.writeSilently(context, currentUrl); toast("已复制当前直播流地址") },
-                        onCopyRoom = { ClipboardMonitor.writeSilently(context, currentTitle); toast("已复制房间号 $currentTitle") },
-                        onRecToggle = {
-                            val s = streams.firstOrNull { it.url == currentUrl }
-                            if (s == null) toast("当前片源不是直播流")
-                            else if (activeRecs.containsKey(s.url)) stopRec(s.url)
-                            else startRec(listOf(s))
-                        },
-                        onPip = { enterPip() },
-                        onRotate = {
-                            landscape = !landscape
-                            requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                            else ActivityInfo.SCREEN_ORIENTATION_SENSOR
-                            toast(if (landscape) "已切换横屏 · 支持旋转" else "已恢复竖屏")
-                        }
-                    )
+                    "player" -> {
+                        val proto = StreamTools.detectProtocol(currentUrl)
+                        PlayerScreen(
+                            player = player,
+                            title = currentTitle,
+                            subtitle = "${if (proto == "UNKNOWN") "LOCAL" else proto} · ${if (currentIsLive) "直播流" else "点播"}",
+                            isLive = currentIsLive,
+                            recording = activeRecs.containsKey(currentUrl),
+                            accent = accent,
+                            playing = playing,
+                            positionMs = positionMs,
+                            durationMs = durationMs,
+                            liveElapsedMs = if (currentIsLive && playStartedAt > 0) (now - playStartedAt).coerceAtLeast(0) else 0L,
+                            speed = speed,
+                            onBack = { setTab(playerReturnTab) },
+                            onTogglePlay = {
+                                controller?.let { c -> if (c.isPlaying) c.pause() else c.play() }
+                            },
+                            onSeek = { p ->
+                                controller?.let { c ->
+                                    val d = c.duration
+                                    if (d > 0 && d != Long.MAX_VALUE) c.seekTo((d * p).toLong())
+                                }
+                            },
+                            onSpeed = {
+                                val list = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                                val next = list[(list.indexOf(speed) + 1) % list.size]
+                                speed = next
+                                controller?.setPlaybackSpeed(next)
+                                toast("播放倍速 $next×")
+                            },
+                            onCopyUrl = { ClipboardMonitor.writeSilently(context, currentUrl); toast("已复制当前直播流地址") },
+                            onCopyRoom = { ClipboardMonitor.writeSilently(context, currentTitle); toast("已复制房间号 $currentTitle") },
+                            onRecToggle = {
+                                val s = streams.firstOrNull { it.url == currentUrl }
+                                if (s == null) toast("当前片源不是直播流")
+                                else if (activeRecs.containsKey(s.url)) stopRec(s.url)
+                                else startRec(listOf(s))
+                            },
+                            onPip = { enterPip() },
+                            onRotate = {
+                                landscape = !landscape
+                                requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                else ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                                toast(if (landscape) "已切换横屏 · 支持旋转" else "已恢复竖屏")
+                            },
+                            onFullscreen = {
+                                landscape = !landscape
+                                requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                                else ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                                toast(if (landscape) "已全屏横屏" else "已退出全屏")
+                            },
+                            onBright = {
+                                val lp = window.attributes
+                                val cur = lp.screenBrightness.takeIf { it > 0 } ?: 0.5f
+                                lp.screenBrightness = (cur + 0.15f).coerceIn(0.15f, 1f)
+                                window.attributes = lp
+                                toast("亮度 ${(lp.screenBrightness * 100).toInt()}%")
+                            },
+                            onVolume = {
+                                val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                                am.adjustSuggestedStreamVolume(AudioManager.ADJUST_RAISE, AudioManager.STREAM_MUSIC, AudioManager.FLAG_SHOW_UI)
+                            }
+                        )
+                    }
                     "settings" -> SettingsScreen(
                         accent = accent, theme = theme,
-                        autoScan = autoScan, autoPaste = autoPaste, bgRecord = bgRecord,
+                        autoScan = autoScan, lowLatency = lowLatency, reconnect = reconnect,
+                        hardware = hardware, autoPaste = autoPaste, bgRecord = bgRecord,
                         autoFollow = autoFollow, showRecBanner = showBanner, recDir = recDir,
                         onTheme = { v -> currentTheme = v; Prefs.setTheme(context, v); toast("主题已切换") },
                         onAutoScan = { v -> autoScan = v; Prefs.setAutoScan(context, v) },
+                        onLowLatency = { v -> lowLatency = v; Prefs.setLowLatency(context, v) },
+                        onReconnect = { v -> reconnect = v; Prefs.setReconnect(context, v) },
+                        onHardware = { v -> hardware = v; Prefs.setHardwareDecode(context, v) },
                         onAutoPaste = { v -> autoPaste = v; Prefs.setAutoPaste(context, v) },
                         onBgRecord = { v -> bgRecord = v; Prefs.setBgRecord(context, v); if (!v) RecordService.stopAll(context) },
                         onAutoFollow = { v ->

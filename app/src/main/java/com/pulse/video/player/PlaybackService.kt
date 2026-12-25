@@ -8,12 +8,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.rtmp.RtmpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.common.util.UnstableApi
 import com.pulse.video.MainActivity
+import com.pulse.video.data.Prefs
 
 /** 后台播放服务：HLS / RTSP / RTMP / 本地文件统一由 Media3 驱动 */
 @UnstableApi
@@ -26,8 +28,15 @@ class PlaybackService : MediaSessionService() {
         // 显式注册 RtmpDataSource，HLS/RTSP 由 DefaultMediaSourceFactory 自动识别
         val dataSourceFactory = DefaultDataSource.Factory(this, RtmpDataSource.Factory())
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val loadControl = if (Prefs.lowLatency(this)) {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(1500, 8000, 300, 600)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+        } else DefaultLoadControl()
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(loadControl)
             .setHandleAudioBecomingNoisy(true)
             .build()
             .apply {

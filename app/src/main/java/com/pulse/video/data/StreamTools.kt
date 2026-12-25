@@ -59,7 +59,7 @@ object StreamTools {
 
     fun buildFileName(room: String, fmt: String): String = "${room}_${timestamp()}.$fmt"
 
-    /** 在线探测：HLS 请求清单、RTMP 做握手、RTSP 发 OPTIONS */
+    /** 真实在线探测：HLS 校验 m3u8 清单、RTMP 完整 play 握手确认正在推流、RTSP 发 DESCRIBE 校验 SDP */
     suspend fun probeOnline(url: String, protocol: String): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val uri = Uri.parse(url)
@@ -71,41 +71,32 @@ object StreamTools {
                         .connectTimeout(3, TimeUnit.SECONDS)
                         .build()
                     val req = Request.Builder().url(url).get().build()
-                    client.newCall(req).execute().use { resp -> resp.code in 200..399 }
-                }
-                "RTMP" -> {
-                    val port = if (uri.port > 0) uri.port else 1935
-                    Socket().use { sock ->
-                        sock.connect(InetSocketAddress(host, port), 2500)
-                        sock.soTimeout = 2500
-                        // C0 + C1：版本 3 + 1536 字节随机/零填充
-                        val c0c1 = ByteArray(1537)
-                        c0c1[0] = 3
-                        sock.getOutputStream().write(c0c1)
-                        sock.getOutputStream().flush()
-                        // S0 + S1
-                        val s0s1 = ByteArray(1537)
-                        val input = sock.getInputStream()
-                        var read = 0
-                        while (read < s0s1.size) {
-                            val n = input.read(s0s1, read, s0s1.size - read)
-                            if (n < 0) break
-                            read += n
-                        }
-                        read == s0s1.size && s0s1[0] == 3.toByte()
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.code !in 200..399) return@use false
+                        val body = resp.body?.string().orEmpty()
+                        body.contains("#EXTM3U") &&
+                            (body.contains("#EXTINF") || body.contains("#EXT-X-STREAM-INF"))
                     }
                 }
+                "RTMP" -> RtmpProbe.probe(url)
                 "RTSP" -> {
                     val port = if (uri.port > 0) uri.port else 554
                     Socket().use { sock ->
                         sock.connect(InetSocketAddress(host, port), 2500)
                         sock.soTimeout = 2500
-                        val req = "OPTIONS * RTSP/1.0\r\nCSeq: 1\r\nUser-Agent: PulsePlayer\r\n\r\n"
+                        val req = "DESCRIBE $url RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\nUser-Agent: PulsePlayer\r\n\r\n"
                         sock.getOutputStream().write(req.toByteArray(Charsets.US_ASCII))
                         sock.getOutputStream().flush()
-                        val buf = ByteArray(256)
-                        val n = sock.getInputStream().read(buf)
-                        n > 0 && String(buf, 0, n, Charsets.US_ASCII).contains("RTSP/1.0 200")
+                        val buf = ByteArray(4096)
+                        val sb = StringBuilder()
+                        while (true) {
+                            val n = sock.getInputStream().read(buf)
+                            if (n <= 0) break
+                            sb.append(String(buf, 0, n, Charsets.US_ASCII))
+                            if (sb.contains("m=video") || sb.contains("m=audio")) break
+                            if (sb.length > 8192) break
+                        }
+                        sb.contains("RTSP/1.0 200") && (sb.contains("m=video") || sb.contains("m=audio"))
                     }
                 }
                 else -> false
@@ -122,7 +113,8 @@ data class LocalVideo(
     val durationMs: Long,
     val mime: String,
     val relativePath: String,
-    val uri: Uri
+    val uri: Uri,
+    val resolution: String = ""
 ) {
     val ext: String get() = name.substringAfterLast('.', "").uppercase(Locale.US)
 }

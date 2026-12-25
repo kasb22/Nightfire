@@ -4,11 +4,9 @@ import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +18,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material3.AlertDialog
@@ -81,7 +79,6 @@ fun RecordScreen(
     var delTarget by remember { mutableStateOf<RecordEntity?>(null) }
     var clearDialog by remember { mutableStateOf(false) }
 
-    // 只展示手动加入录制列表的流，保持加入顺序
     val listItems = recList.mapNotNull { u -> streams.firstOrNull { it.url == u } }
     val hasOverride = listItems.any { Prefs.followState(context, it.url) != Prefs.FOLLOW_DEFAULT }
 
@@ -100,7 +97,9 @@ fun RecordScreen(
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("BACKGROUND RECORDER", color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
@@ -111,9 +110,8 @@ fun RecordScreen(
                 fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(8.dp))
-        NoticeCard("后台服务独立录制，切换页面或锁屏不中断；只录手动加入列表的直播流，RTMP 按连接场次自动分文件。")
+        NoticeCard("后台服务独立录制，切换页面或锁屏不中断；仅展示手动加入录制列表的直播流，房间号自动命名。")
 
-        // 自动录制规则 + 全局默认开关
         Spacer(Modifier.height(8.dp))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PulseColors.Surface2)
@@ -146,37 +144,62 @@ fun RecordScreen(
                     )
                 )
             }
-            Text("仅作用于「跟录:默认」的流；单流单独设过的规则不受此开关影响，录制中也可随时改、立即生效。",
+            Text((if (autoFollow) "已开启：下线即归档本场；重新开播自动录新一场（两场＝两个独立文件）"
+                else "已关闭：只录当前这一场，下线即停止，不再自动跟录新的一场") + " · 仅对「跟录:默认」的流生效",
                 color = PulseColors.Muted, fontSize = 9.5.sp, lineHeight = 14.sp)
+            Text("这是全局默认值，作用范围为「跟录＝默认」的流；下方每条流都可单独覆盖，单独设过的流不受此开关影响。",
+                color = PulseColors.Muted, fontSize = 9.5.sp, lineHeight = 14.sp)
+            var foldOpen by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(5.dp))
+            Text(if (foldOpen) "效果演示（仅预览用，正式使用无需操作）⌄"
+                else "效果演示（仅预览用，正式使用无需操作）›",
+                color = accent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { foldOpen = !foldOpen })
+            if (foldOpen) {
+                Spacer(Modifier.height(6.dp))
+                Text("开启自动跟录：下线 → 新场开播 ＝ 2 个文件；关闭：下线即停止，只留本场 1 个文件。\n主播中途暂停但连接保持：始终写入同一文件，不切分。\n演示按钮仅用于网页原型预览，安卓端全部由后台服务自动判断执行。",
+                    color = PulseColors.Muted, fontSize = 9.sp, lineHeight = 14.sp)
+            }
         }
 
-        // 保存路径
         Spacer(Modifier.height(8.dp))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(PulseColors.Surface2)
                 .border(1.dp, PulseColors.Line, RoundedCornerShape(12.dp)).padding(11.dp)
         ) {
-            Text("录制文件保存地址", color = PulseColors.Muted, fontSize = 10.sp)
+            Text("录制文件保存地址（原生端支持系统目录授权 / 自定义路径）", color = PulseColors.Muted, fontSize = 10.sp)
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(dirDisplay, color = PulseColors.Text, fontSize = 10.5.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                Box(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(PulseColors.Surface)
+                        .border(1.dp, PulseColors.Line, RoundedCornerShape(8.dp))
+                        .clickable { pickDir.launch(null) }
+                        .padding(horizontal = 8.dp, vertical = 7.dp)
+                ) {
+                    Text(dirDisplay, color = PulseColors.Text, fontSize = 10.sp, maxLines = 1)
+                }
+                Spacer(Modifier.width(6.dp))
                 ActionChip("选择目录", accent) { pickDir.launch(null) }
             }
             Spacer(Modifier.height(9.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                Text("格式", color = PulseColors.Muted, fontSize = 10.sp, modifier = Modifier.align(Alignment.CenterVertically))
-                listOf("ts", "mp4", "flv").forEach { f ->
-                    ActionChip(f.uppercase(), accent, active = fmt == f) {
+                Text("录制格式", color = PulseColors.Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.CenterVertically))
+                listOf("mp4" to "MP4", "ts" to "TS 分片", "flv" to "FLV").forEach { (f, label) ->
+                    ActionChip(label, accent, active = fmt == f) {
                         fmt = f; Prefs.setRecordFmt(context, f)
+                        onToast("录制格式已设为 ${label}，之后开始录制按此格式生成文件")
                     }
                 }
                 Spacer(Modifier.width(4.dp))
                 listOf(0, 30, 60).forEach { m ->
-                    ActionChip(if (m == 0) "不分片" else "${m}分", accent, active = slice == m) {
+                    ActionChip(if (m == 0) "不分片" else "${m} 分钟分片", accent, active = slice == m) {
                         slice = m; Prefs.setRecordSliceMin(context, m)
                     }
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            Text("格式开始录制后锁定 · 房间号_时间.格式", color = PulseColors.Muted, fontSize = 9.sp)
         }
 
         SectionTitle("录制列表", trailing = {
@@ -188,7 +211,7 @@ fun RecordScreen(
                 }
             }
         })
-        Text("只显示手动添加的流：在「直播流」页点「● 录制」即加入并开始录制；录制中可点「跟录」切换规则，立即生效。",
+        Text("只显示手动添加的流：在「直播流」页点「● 录制」即加入并开始录制；录制中可随时点「跟录」切换 默认 / 自动 / 仅本场，调整后立即生效。",
             color = PulseColors.Muted, fontSize = 9.sp, lineHeight = 13.sp)
         Spacer(Modifier.height(7.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -196,7 +219,10 @@ fun RecordScreen(
             ActionChip("全选在线", accent) { selected = listItems.filter { it.online }.map { it.url }.toSet() }
             ActionChip("全选", accent) { selected = listItems.map { it.url }.toSet() }
             ActionChip("清空选择", accent) { selected = emptySet() }
-            ActionChip("批量开始", PulseColors.Live, active = true) {
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            ActionChip("批量开始录制", PulseColors.Live, active = true) {
                 val targets = listItems.filter { it.url in selected || (selected.isEmpty() && it.online) }
                 if (targets.isNotEmpty()) onStart(targets) else onToast("录制列表中没有可开始录制的流")
             }
@@ -204,14 +230,12 @@ fun RecordScreen(
         }
         Spacer(Modifier.height(8.dp))
 
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             if (listItems.isEmpty()) {
-                item {
-                    Text("录制列表为空：在「直播流」页点「● 录制」，或点上方「＋ 添加直播流」",
-                        color = PulseColors.Muted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 12.dp))
-                }
+                Text("录制列表为空：在「直播流」页点「● 录制」，或点上方「＋ 添加直播流」",
+                    color = PulseColors.Muted, fontSize = 10.sp, modifier = Modifier.padding(vertical = 12.dp))
             }
-            items(listItems, key = { it.url }) { s ->
+            listItems.forEach { s ->
                 val rec = activeRecs[s.url]
                 val isWaiting = s.url in waiting
                 val followState = Prefs.followState(context, s.url)
@@ -289,18 +313,19 @@ fun RecordScreen(
                     }
                 }
             }
-            item {
-                SectionTitle("录制记录", trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("${history.size} 个文件", color = PulseColors.Muted, fontSize = 10.sp)
-                        if (history.isNotEmpty()) {
-                            Text("清空记录", color = accent, fontSize = 10.sp,
-                                modifier = Modifier.clickable { clearDialog = true })
-                        }
-                    }
-                })
+        }
+
+        SectionTitle("录制记录", trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${history.size} 个文件", color = PulseColors.Muted, fontSize = 10.sp)
+                if (history.isNotEmpty()) {
+                    Text("清空记录", color = accent, fontSize = 10.sp,
+                        modifier = Modifier.clickable { clearDialog = true })
+                }
             }
-            items(history, key = { it.id }) { h ->
+        })
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            history.forEach { h ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(PulseColors.Surface2)
                         .border(1.dp, PulseColors.Line, RoundedCornerShape(10.dp)).padding(9.dp),
@@ -314,8 +339,8 @@ fun RecordScreen(
                     ActionChip("删除", PulseColors.Muted) { delTarget = h }
                 }
             }
-            item { Spacer(Modifier.height(60.dp)) }
         }
+        Spacer(Modifier.height(76.dp))
     }
 
     if (addDialog) {
