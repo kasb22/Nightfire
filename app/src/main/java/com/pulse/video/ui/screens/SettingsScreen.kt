@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
@@ -36,11 +37,15 @@ fun SettingsScreen(
     autoScan: Boolean,
     autoPaste: Boolean,
     bgRecord: Boolean,
+    autoFollow: Boolean,
+    showRecBanner: Boolean,
     recDir: String,
     onTheme: (String) -> Unit,
     onAutoScan: (Boolean) -> Unit,
     onAutoPaste: (Boolean) -> Unit,
     onBgRecord: (Boolean) -> Unit,
+    onAutoFollow: (Boolean) -> Unit,
+    onShowRecBanner: (Boolean) -> Unit,
     onGoRecord: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -74,6 +79,8 @@ fun SettingsScreen(
                 Text(recDir, color = PulseColors.Muted, fontSize = 9.5.sp, maxLines = 1)
             }
             SettingToggle(Icons.Rounded.FiberManualRecord, "后台录制服务（锁屏不断）", bgRecord, accent, onBgRecord)
+            SettingToggle(Icons.Rounded.Autorenew, "断线后自动跟随新场录制（全局默认）", autoFollow, accent, onAutoFollow)
+            SettingToggle(Icons.Rounded.NotificationsActive, "显示录制悬浮提示（右下角小胶囊）", showRecBanner, accent, onShowRecBanner)
         }
 
         SectionTitle("协议与依赖", trailing = { Text("Media3 1.11.2", color = PulseColors.Muted, fontSize = 10.sp) })

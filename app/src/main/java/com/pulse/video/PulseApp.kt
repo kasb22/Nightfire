@@ -18,6 +18,7 @@ class PulseApp : Application() {
         super.onCreate()
         installCrashLogger()
         db = Room.databaseBuilder(this, AppDatabase::class.java, "pulse_player.db")
+            .addMigrations(AppDatabase.MIGRATION_1_2)
             .fallbackToDestructiveMigration()
             .build()
     }

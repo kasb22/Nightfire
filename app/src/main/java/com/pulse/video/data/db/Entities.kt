@@ -31,7 +31,8 @@ data class RecordEntity(
     val path: String,
     val startedAt: Long,
     val endedAt: Long,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val reason: String = "手动停止"
 )
 
 @Dao
@@ -74,10 +75,21 @@ interface RecordDao {
 
     @Delete
     suspend fun delete(item: RecordEntity)
+
+    @Query("DELETE FROM records")
+    suspend fun deleteAll()
 }
 
-@Database(entities = [StreamEntity::class, RecordEntity::class], version = 1, exportSchema = false)
+@Database(entities = [StreamEntity::class, RecordEntity::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun streamDao(): StreamDao
     abstract fun recordDao(): RecordDao
+
+    companion object {
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE records ADD COLUMN reason TEXT NOT NULL DEFAULT '手动停止'")
+            }
+        }
+    }
 }

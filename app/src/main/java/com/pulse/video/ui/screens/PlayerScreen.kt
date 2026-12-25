@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.PictureInPicture
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,7 +44,8 @@ fun PlayerScreen(
     onCopyUrl: () -> Unit,
     onCopyRoom: () -> Unit,
     onRecToggle: () -> Unit,
-    onPip: () -> Unit
+    onPip: () -> Unit,
+    onRotate: () -> Unit
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (player != null) {
@@ -85,6 +87,8 @@ fun PlayerScreen(
             }
             Spacer(Modifier.width(2.dp))
             PlayerIcon(Color.White, Icons.Rounded.PictureInPicture, onPip)
+            Spacer(Modifier.width(2.dp))
+            PlayerIcon(Color.White, Icons.Rounded.ScreenRotation, onRotate)
         }
     }
 }

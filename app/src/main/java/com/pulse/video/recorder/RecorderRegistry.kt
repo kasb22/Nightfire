@@ -10,13 +10,19 @@ data class ActiveRecording(
     val protocol: String,
     val fileName: String,
     val startedAt: Long,
-    val bytes: Long = 0
+    val bytes: Long = 0,
+    val session: Int = 1,
+    val paused: Boolean = false
 )
 
 /** 录制服务与 Compose UI 共享的实时状态 */
 object RecorderRegistry {
     private val _active = MutableStateFlow<Map<String, ActiveRecording>>(emptyMap())
     val active: StateFlow<Map<String, ActiveRecording>> = _active
+
+    /** 等待新一场开播的流（已下线且该流生效策略为自动跟录） */
+    private val _waiting = MutableStateFlow<Set<String>>(emptySet())
+    val waiting: StateFlow<Set<String>> = _waiting
 
     fun put(rec: ActiveRecording) = _active.update { it + (rec.url to rec) }
 
@@ -25,7 +31,18 @@ object RecorderRegistry {
         map + (url to cur.copy(bytes = cur.bytes + delta))
     }
 
+    fun setPaused(url: String, paused: Boolean) = _active.update { map ->
+        val cur = map[url] ?: return@update map
+        if (cur.paused == paused) map else map + (url to cur.copy(paused = paused))
+    }
+
     fun remove(url: String) = _active.update { it - url }
 
     fun clear() = _active.update { emptyMap() }
+
+    fun markWaiting(url: String) = _waiting.update { it + url }
+
+    fun unmarkWaiting(url: String) = _waiting.update { it - url }
+
+    fun clearWaiting() = _waiting.update { emptySet() }
 }

@@ -3,6 +3,7 @@ package com.pulse.video
 import android.Manifest
 import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -28,13 +29,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.PlayCircle
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -64,8 +61,10 @@ import androidx.media3.session.MediaController
 import com.pulse.video.data.ClipboardMonitor
 import com.pulse.video.data.Prefs
 import com.pulse.video.data.StreamTools
+import com.pulse.video.data.db.RecordEntity
 import com.pulse.video.data.db.StreamEntity
 import com.pulse.video.player.PlaybackService
+import com.pulse.video.recorder.RecordFileDeleter
 import com.pulse.video.recorder.RecorderRegistry
 import com.pulse.video.recorder.RecordService
 import com.pulse.video.ui.screens.FavoritesScreen
@@ -74,10 +73,11 @@ import com.pulse.video.ui.screens.PlayerScreen
 import com.pulse.video.ui.screens.RecordScreen
 import com.pulse.video.ui.screens.SettingsScreen
 import com.pulse.video.ui.screens.StreamScreen
-import com.pulse.video.ui.screens.formatBytes
+import com.pulse.video.ui.screens.formatDuration
 import com.pulse.video.ui.theme.PulseColors
 import com.pulse.video.ui.theme.PulseTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,33 +128,28 @@ class MainActivity : ComponentActivity() {
         if (Prefs.autoPaste(this)) {
             ClipboardMonitor.checkNow(
                 this,
-                onSingle = { url -> clipboardImport(listOf(url), autoPlay = true) },
-                onBatch = { urls -> clipboardImport(urls, autoPlay = false) }
+                onSingle = { url -> clipboardImport(listOf(url)) },
+                onBatch = { urls -> clipboardImport(urls) }
             )
         }
     }
 
-    private fun clipboardImport(urls: List<String>, autoPlay: Boolean) {
+    /** 剪贴板自动粘贴：只加入播放列表，不自动播放 */
+    private fun clipboardImport(urls: List<String>) {
         if (!Prefs.autoPaste(this)) return
         val dao = PulseApp.db(this).streamDao()
         (application as PulseApp).appScope.launch(Dispatchers.IO) {
-            var first: StreamEntity? = null
+            var imported = 0
             urls.forEach { url ->
                 val proto = StreamTools.detectProtocol(url)
                 if (proto == "UNKNOWN") return@forEach
                 val entity = StreamEntity(url, StreamTools.extractRoom(url), proto)
                 dao.insert(entity)
-                val online = StreamTools.probeOnline(url, proto)
-                dao.setOnline(url, online)
-                if (first == null) first = entity
+                dao.setOnline(url, StreamTools.probeOnline(url, proto))
+                imported++
             }
-            if (autoPlay && first != null) {
-                withContext(Dispatchers.Main) {
-                    playMedia(first!!.url, first!!.name, isLive = true)
-                    toast("自动粘贴：已播放房间号 ${first!!.name}")
-                }
-            } else {
-                withContext(Dispatchers.Main) { toast("已从剪贴板批量导入 ${urls.size} 条流") }
+            if (imported > 0) {
+                withContext(Dispatchers.Main) { toast("已从剪贴板加入 $imported 条流（未自动播放）") }
             }
         }
     }
@@ -174,6 +169,16 @@ class MainActivity : ComponentActivity() {
         currentUrl = uriOrUrl
     }
 
+    fun stopPlayback() {
+        controller?.let {
+            it.stop()
+            it.clearMediaItem()
+        }
+        currentTitle = "未选择片源"
+        currentIsLive = false
+        currentUrl = ""
+    }
+
     fun toast(message: String) {
         runOnUiThread { toastText = message }
     }
@@ -187,12 +192,19 @@ class MainActivity : ComponentActivity() {
         val favorites by db.streamDao().observeFavorites().collectAsState(initial = emptyList())
         val history by db.recordDao().observeAll().collectAsState(initial = emptyList())
         val activeRecs by RecorderRegistry.active.collectAsState()
+        val waiting by RecorderRegistry.waiting.collectAsState()
 
         var tab by remember { mutableStateOf("local") }
+        var playerReturnTab by remember { mutableStateOf("stream") }
+        var landscape by remember { mutableStateOf(false) }
         var autoPaste by remember { mutableStateOf(Prefs.autoPaste(context)) }
         var autoScan by remember { mutableStateOf(Prefs.autoScan(context)) }
         var bgRecord by remember { mutableStateOf(Prefs.bgRecord(context)) }
+        var autoFollow by remember { mutableStateOf(Prefs.autoFollow(context)) }
+        var showBanner by remember { mutableStateOf(Prefs.showRecBanner(context)) }
         var recDir by remember { mutableStateOf(Prefs.recordDirDisplay(context)) }
+        var recList by remember { mutableStateOf(Prefs.recList(context)) }
+        var now by remember { mutableStateOf(System.currentTimeMillis()) }
         var player by remember { mutableStateOf<Player?>(null) }
 
         LaunchedEffect(Unit) {
@@ -204,19 +216,36 @@ class MainActivity : ComponentActivity() {
                 ClipboardMonitor.startLoop(
                     context,
                     enabled = { Prefs.autoPaste(context) },
-                    onSingle = { clipboardImport(listOf(it), autoPlay = true) },
-                    onBatch = { clipboardImport(it, autoPlay = false) }
+                    onSingle = { clipboardImport(listOf(it)) },
+                    onBatch = { clipboardImport(it) }
                 )
+            }
+        }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(1000)
+                now = System.currentTimeMillis()
             }
         }
         LaunchedEffect(toastText) {
             if (toastText.isNotEmpty()) {
-                kotlinx.coroutines.delay(2200)
+                delay(2200)
                 toastText = ""
             }
         }
 
         val accent = PulseColors.accent(theme)
+
+        fun setTab(target: String) {
+            if (tab == "player" && target != "player") stopPlayback()
+            tab = target
+            if (target != "player") {
+                landscape = false
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            } else {
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            }
+        }
 
         fun addStream(url: String) {
             val proto = StreamTools.detectProtocol(url)
@@ -228,10 +257,46 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun playStream(s: StreamEntity) {
+        fun playStream(s: StreamEntity, from: String = "stream") {
+            playerReturnTab = from
             playMedia(s.url, s.name, isLive = true)
-            tab = "player"
+            setTab("player")
         }
+
+        fun startRec(items: List<StreamEntity>) {
+            if (!bgRecord) { toast("请先在设置中开启后台录制服务"); return }
+            if (items.isEmpty()) return
+            items.forEach { Prefs.addRecList(context, it.url) }
+            recList = Prefs.recList(context)
+            RecordService.start(context, items)
+            toast("已加入录制列表并开始录制 ${items.size} 路")
+        }
+
+        fun stopRec(url: String) {
+            RecordService.stop(context, url)
+            toast("已停止录制")
+        }
+
+        fun removeFromRecList(url: String) {
+            RecordService.stop(context, url)
+            Prefs.removeRecList(context, url)
+            recList = Prefs.recList(context)
+            toast("已从录制列表移出")
+        }
+
+        fun cycleFollow(s: StreamEntity) {
+            val next = Prefs.cycleFollow(context, s.url)
+            RecordService.onFollowChanged(context, s)
+            val desc = when (next) {
+                Prefs.FOLLOW_AUTO -> "自动跟录新一场"
+                Prefs.FOLLOW_ONLY -> "只录这一场"
+                else -> "跟随全局默认"
+            }
+            toast("${s.name} 跟录：$desc · 已即时生效")
+        }
+
+        fun recTargets(): List<StreamEntity> =
+            recList.mapNotNull { u -> streams.firstOrNull { it.url == u } }
 
         fun recheckAll() {
             toast("正在检测直播间在线状态…")
@@ -254,45 +319,70 @@ class MainActivity : ComponentActivity() {
             containerColor = PulseColors.Bg,
             bottomBar = {
                 Column(Modifier.fillMaxWidth().background(PulseColors.Surface)) {
-                Spacer(Modifier.height(1.dp).background(PulseColors.Line))
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    val tabs = listOf(
-                        "local" to "本地" to Icons.Filled.Folder,
-                        "stream" to "直播流" to Icons.Filled.Videocam,
-                        "favorites" to "收藏" to Icons.Filled.Star,
-                        "record" to "录制" to Icons.Rounded.FiberManualRecord,
-                        "player" to "播放" to Icons.Rounded.PlayCircle,
-                        "settings" to "设置" to Icons.Filled.Settings
-                    )
-                    tabs.forEach { (pair, icon) ->
-                        val (key, label) = pair
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { tab = key }.padding(horizontal = 4.dp)
-                        ) {
-                            Icon(icon, null, tint = if (tab == key) accent else PulseColors.Muted, modifier = Modifier.size(19.dp))
-                            Spacer(Modifier.height(2.dp))
-                            Text(label, color = if (tab == key) accent else PulseColors.Muted,
-                                fontSize = 9.sp, fontWeight = if (tab == key) FontWeight.Bold else FontWeight.Normal)
+                    Spacer(Modifier.height(1.dp).background(PulseColors.Line))
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        val tabs = listOf(
+                            "local" to "本地" to Icons.Filled.Folder,
+                            "stream" to "直播流" to Icons.Filled.Videocam,
+                            "record" to "录制" to Icons.Rounded.FiberManualRecord,
+                            "settings" to "设置" to Icons.Filled.Settings
+                        )
+                        tabs.forEach { (pair, icon) ->
+                            val (key, label) = pair
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.clickable { setTab(key) }.padding(horizontal = 4.dp)
+                            ) {
+                                Box {
+                                    Icon(icon, null, tint = if (tab == key) accent else PulseColors.Muted,
+                                        modifier = Modifier.size(19.dp))
+                                    if (key == "record" && activeRecs.isNotEmpty()) {
+                                        Box(
+                                            Modifier.size(if (activeRecs.size > 1) 14.dp else 7.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(PulseColors.Live)
+                                                .align(Alignment.TopEnd)
+                                                .padding(end = 1.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (activeRecs.size > 1) {
+                                                Text("${activeRecs.size}", color = Color.White, fontSize = 8.sp,
+                                                    fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(label, color = if (tab == key) accent else PulseColors.Muted,
+                                    fontSize = 9.sp, fontWeight = if (tab == key) FontWeight.Bold else FontWeight.Normal)
+                            }
                         }
                     }
-                }
                 }
             }
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
                 when (tab) {
-                    "local" -> LocalScreen(accent) { uri, name -> playMedia(uri.toString(), name, isLive = false); tab = "player" }
+                    "local" -> LocalScreen(accent) { uri, name ->
+                        playerReturnTab = "local"
+                        playMedia(uri.toString(), name, isLive = false)
+                        setTab("player")
+                    }
                     "stream" -> StreamScreen(
-                        streams = streams, accent = accent, autoPaste = autoPaste, activeRecs = activeRecs,
-                        onAdd = { addStream(it) }, onPlay = { playStream(it) },
+                        streams = streams, accent = accent, autoPaste = autoPaste,
+                        activeRecs = activeRecs, recList = recList,
+                        onAdd = { addStream(it) },
+                        onPlay = { playStream(it) },
                         onToggleFav = { scope.launch { db.streamDao().setFavorite(it.url, !it.favorite) } },
                         onCopy = { label, text -> ClipboardMonitor.writeSilently(context, text); toast("已复制$label") },
-                        onRecheck = { recheckAll() }, onCopyOnline = { copyOnline() }, onRecToggle = { s -> if (activeRecs.containsKey(s.url)) RecordService.stop(context, s.url) else if (bgRecord) RecordService.start(context, listOf(s)) else toast("请先开启后台录制服务") },
-                        onGoFavorites = { tab = "favorites" },
+                        onRecheck = { recheckAll() }, onCopyOnline = { copyOnline() },
+                        onRecToggle = { s ->
+                            if (activeRecs.containsKey(s.url)) stopRec(s.url) else startRec(listOf(s))
+                        },
+                        onGoFavorites = { setTab("favorites") },
                         onSetAutoPaste = { v -> autoPaste = v; Prefs.setAutoPaste(context, v) },
                         onBatchImport = { urls ->
                             urls.forEach { addStream(it) }
@@ -300,71 +390,101 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                     "favorites" -> FavoritesScreen(favorites, accent,
-                        onPlay = { playStream(it) },
+                        onPlay = { playStream(it, from = "favorites") },
                         onDelete = { scope.launch { db.streamDao().setFavorite(it.url, false) } },
                         onCopy = { label, text -> ClipboardMonitor.writeSilently(context, text); toast("已复制$label") },
-                        onGoStream = { tab = "stream" }
+                        onGoStream = { setTab("stream") }
                     )
                     "record" -> RecordScreen(
-                        streams = streams, history = history, activeRecs = activeRecs, accent = accent,
-                        onStart = { items ->
-                            if (bgRecord) RecordService.start(context, items) else toast("请先开启后台录制服务")
+                        streams = streams, history = history, activeRecs = activeRecs,
+                        waiting = waiting, recList = recList, now = now, accent = accent,
+                        onStart = { startRec(it) },
+                        onStop = { stopRec(it) },
+                        onStopAll = { RecordService.stopAll(context); toast("已停止全部录制") },
+                        onRemoveFromList = { removeFromRecList(it) },
+                        onCycleFollow = { cycleFollow(it) },
+                        onResetFollow = { items ->
+                            Prefs.clearFollowOverrides(context, items.map { it.url })
+                            items.forEach { RecordService.onFollowChanged(context, it) }
+                            toast("已恢复跟随全局默认")
                         },
-                        onStop = { RecordService.stop(context, it) },
-                        onStopAll = { RecordService.stopAll(context) },
-                        onDeleteHistory = { scope.launch { db.recordDao().delete(it) } },
+                        onAutoFollowDefault = { v ->
+                            autoFollow = v
+                            recTargets().forEach { RecordService.onFollowChanged(context, it) }
+                            toast(if (v) "全局默认已开启：新场自动跟录" else "全局默认已关闭：下线即停止")
+                        },
+                        onDeleteHistory = { h: RecordEntity, withFile: Boolean ->
+                            val deleted = if (withFile) RecordFileDeleter.delete(context, h) else false
+                            scope.launch { db.recordDao().delete(h) }
+                            toast(if (withFile) "已删除文件与记录${if (!deleted) "（文件未找到）" else ""}" else "已删除记录，文件保留")
+                        },
+                        onClearHistory = { withFile: Boolean ->
+                            if (withFile) history.forEach { RecordFileDeleter.delete(context, it) }
+                            scope.launch { db.recordDao().deleteAll() }
+                            toast(if (withFile) "已删除全部文件并清空记录" else "已清空记录，文件保留")
+                        },
                         onToast = { toast(it) },
                         onDirChanged = { recDir = it }
                     )
                     "player" -> PlayerScreen(
                         player = player, title = currentTitle, isLive = currentIsLive,
                         recording = activeRecs.containsKey(currentUrl), accent = accent,
-                        onBack = { tab = "stream" },
+                        onBack = { setTab(playerReturnTab) },
                         onCopyUrl = { ClipboardMonitor.writeSilently(context, currentUrl); toast("已复制当前直播流地址") },
                         onCopyRoom = { ClipboardMonitor.writeSilently(context, currentTitle); toast("已复制房间号 $currentTitle") },
                         onRecToggle = {
                             val s = streams.firstOrNull { it.url == currentUrl }
                             if (s == null) toast("当前片源不是直播流")
-                            else if (activeRecs.containsKey(s.url)) RecordService.stop(context, s.url)
-                            else RecordService.start(context, listOf(s))
+                            else if (activeRecs.containsKey(s.url)) stopRec(s.url)
+                            else startRec(listOf(s))
                         },
-                        onPip = { enterPip() }
+                        onPip = { enterPip() },
+                        onRotate = {
+                            landscape = !landscape
+                            requestedOrientation = if (landscape) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                            else ActivityInfo.SCREEN_ORIENTATION_SENSOR
+                            toast(if (landscape) "已切换横屏 · 支持旋转" else "已恢复竖屏")
+                        }
                     )
                     "settings" -> SettingsScreen(
                         accent = accent, theme = theme,
-                        autoScan = autoScan, autoPaste = autoPaste, bgRecord = bgRecord, recDir = recDir,
+                        autoScan = autoScan, autoPaste = autoPaste, bgRecord = bgRecord,
+                        autoFollow = autoFollow, showRecBanner = showBanner, recDir = recDir,
                         onTheme = { v -> currentTheme = v; Prefs.setTheme(context, v); toast("主题已切换") },
                         onAutoScan = { v -> autoScan = v; Prefs.setAutoScan(context, v) },
                         onAutoPaste = { v -> autoPaste = v; Prefs.setAutoPaste(context, v) },
                         onBgRecord = { v -> bgRecord = v; Prefs.setBgRecord(context, v); if (!v) RecordService.stopAll(context) },
-                        onGoRecord = { tab = "record" }
+                        onAutoFollow = { v ->
+                            autoFollow = v; Prefs.setAutoFollow(context, v)
+                            recTargets().forEach { RecordService.onFollowChanged(context, it) }
+                        },
+                        onShowRecBanner = { v -> showBanner = v; Prefs.setShowRecBanner(context, v) },
+                        onGoRecord = { setTab("record") }
                     )
                 }
 
-                // 后台录制常驻提示条
-                if (activeRecs.isNotEmpty()) {
-                    val totalBytes = activeRecs.values.sumOf { it.bytes }
+                // 可选右下角录制小胶囊（默认关闭，状态默认显示在底部「录制」角标）
+                if (showBanner && activeRecs.isNotEmpty()) {
+                    val maxDur = activeRecs.values.maxOfOrNull { (now - it.startedAt).coerceAtLeast(0) } ?: 0L
                     Row(
-                        Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = 6.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF7F1D3D).copy(alpha = 0.95f))
-                            .border(1.dp, PulseColors.Live, RoundedCornerShape(10.dp))
-                            .clickable { tab = "record" }.padding(horizontal = 12.dp, vertical = 7.dp),
+                        Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 92.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF7F1D3D).copy(alpha = 0.94f))
+                            .border(1.dp, PulseColors.Live, RoundedCornerShape(20.dp))
+                            .clickable { setTab("record") }.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(PulseColors.Live))
-                        Spacer(Modifier.width(7.dp))
-                        Text("后台录制中 · ${activeRecs.size} 路", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(10.dp))
-                        Text(formatBytes(totalBytes), color = Color(0xFFFDA4AF), fontSize = 10.sp)
-                        Spacer(Modifier.width(4.dp))
-                        Text("›", color = Color(0xFFFDA4AF), fontSize = 14.sp)
+                        Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(PulseColors.Live))
+                        Spacer(Modifier.width(6.dp))
+                        Text("录制中 · ${activeRecs.size} 路", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.width(6.dp))
+                        Text(formatDuration(maxDur), color = Color(0xFFFDA4AF), fontSize = 9.5.sp)
                     }
                 }
 
                 if (toastText.isNotEmpty()) {
                     Text(toastText, color = Color.White, fontSize = 11.5.sp,
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = if (activeRecs.isNotEmpty()) 46.dp else 12.dp)
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
                             .clip(RoundedCornerShape(18.dp)).background(Color(0xFF182642).copy(alpha = 0.96f))
                             .padding(horizontal = 14.dp, vertical = 7.dp))
                 }

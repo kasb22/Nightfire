@@ -49,6 +49,7 @@ fun StreamScreen(
     accent: Color,
     autoPaste: Boolean,
     activeRecs: Map<String, ActiveRecording>,
+    recList: Set<String>,
     onAdd: (String) -> Unit,
     onPlay: (StreamEntity) -> Unit,
     onToggleFav: (StreamEntity) -> Unit,
@@ -161,6 +162,7 @@ fun StreamScreen(
             items(streams, key = { it.url }) { s ->
                 StreamCard(
                     s = s, accent = accent, recording = activeRecs.containsKey(s.url),
+                    inRecList = s.url in recList,
                     onPlay = { onPlay(s) }, onFav = { onToggleFav(s) },
                     onCopyUrl = { onCopy("直播流地址", s.url) },
                     onCopyRoom = { onCopy("房间号", s.name) },
@@ -214,12 +216,14 @@ private fun StreamCard(
     s: StreamEntity,
     accent: Color,
     recording: Boolean,
+    inRecList: Boolean,
     onPlay: () -> Unit,
     onFav: () -> Unit,
     onCopyUrl: () -> Unit,
     onCopyRoom: () -> Unit,
     onRec: () -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val hash = s.url.hashCode()
     val c1 = Color.hsv((hash and 0xFF).toFloat() / 255f * 60f + 185f, 0.55f, 0.35f)
     val c2 = Color.hsv((hash ushr 8 and 0xFF).toFloat() / 255f * 60f + 215f, 0.65f, 0.16f)
@@ -250,15 +254,25 @@ private fun StreamCard(
         Column(Modifier.padding(horizontal = 7.dp, vertical = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ProtocolTag(s.protocol, accent)
-                Spacer(Modifier.width(5.dp))
-                Text("房间号", color = PulseColors.Muted, fontSize = 8.5.sp)
+                Spacer(Modifier.width(4.dp))
+                Text("房间号", color = PulseColors.Muted, fontSize = 8.5.sp, maxLines = 1)
+                val fs = com.pulse.video.data.Prefs.followState(context, s.url)
+                if (fs != com.pulse.video.data.Prefs.FOLLOW_DEFAULT) {
+                    val tagColor = if (fs == com.pulse.video.data.Prefs.FOLLOW_AUTO) accent else Color(0xFFFBBF24)
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (fs == com.pulse.video.data.Prefs.FOLLOW_AUTO) "自动" else "仅本场",
+                        color = tagColor, fontSize = 8.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(4.dp))
+                            .background(tagColor.copy(alpha = 0.12f)).padding(horizontal = 3.dp, vertical = 1.dp))
+                }
             }
             Text(s.url, color = PulseColors.Muted, fontSize = 7.5.sp, maxLines = 1)
             Spacer(Modifier.height(5.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                MiniBtn("复制流", recording, accent, onCopyUrl, Modifier.weight(1f))
+                MiniBtn("复制流", false, accent, onCopyUrl, Modifier.weight(1f))
                 MiniBtn("房间号", false, accent, onCopyRoom, Modifier.weight(1f))
-                MiniBtn(if (recording) "■ 停止" else "● 录制", recording, PulseColors.Live, onRec, Modifier.weight(1f))
+                MiniBtn(if (recording) "■ 停止" else if (inRecList) "● 继续录" else "● 录制",
+                    recording || inRecList, PulseColors.Live, onRec, Modifier.weight(1f))
             }
         }
     }

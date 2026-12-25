@@ -100,27 +100,28 @@ class HlsRecorder(
         runCatching { URL(URL(base), ref).toString() }.getOrDefault(ref)
 }
 
-/** RTMP：复用 Media3 官方 librtmp 数据源，直接把 FLV 字节流写入文件 */
+/**
+ * RTMP：复用 Media3 官方 librtmp 数据源，直接把 FLV 字节流写入文件。
+ * 单次连接 = 一场直播：连接断开或读不到数据即返回，由 RecordService 归档本场并按跟录规则决定是否开新场。
+ * 主播暂停推流但连接保持时，read 会阻塞等待，文件不关闭、不切分，恢复后继续写同一文件。
+ */
 @OptIn(UnstableApi::class)
 class RtmpRecorder(private val url: String) : StreamRecorder {
     override suspend fun run(out: OutputStream) = withContext(Dispatchers.IO) {
-        while (coroutineContext.isActive) {
-            val source = RtmpDataSource()
-            try {
-                source.open(DataSpec(Uri.parse(url)))
-                val buf = ByteArray(64 * 1024)
-                while (coroutineContext.isActive) {
-                    val n = source.read(buf, 0, buf.size)
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                }
-                out.flush()
-            } catch (_: Exception) {
-                // 断线重连，指数退避
-            } finally {
-                runCatching { source.close() }
+        val source = RtmpDataSource()
+        try {
+            source.open(DataSpec(Uri.parse(url)))
+            val buf = ByteArray(64 * 1024)
+            while (coroutineContext.isActive) {
+                val n = source.read(buf, 0, buf.size)
+                if (n <= 0) break
+                out.write(buf, 0, n)
             }
-            delay(1500)
+            out.flush()
+        } catch (_: Exception) {
+            // 连接断开 / 任务取消：统一由上层归档本场
+        } finally {
+            runCatching { source.close() }
         }
     }
 }
