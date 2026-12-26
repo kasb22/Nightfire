@@ -217,7 +217,7 @@ class MainActivity : ComponentActivity() {
         if (page != "player") landscape = false
         requestedOrientation = when {
             page == "player" && landscape -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            page == "player" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            page == "player" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
@@ -238,13 +238,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setVolume(v: Float) {
-        playerVolume = v.coerceIn(0.05f, 1f)
+        playerVolume = v.coerceIn(0f, 1f)
         runCatching {
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
             am.setStreamVolume(
                 AudioManager.STREAM_MUSIC,
-                (playerVolume * max).toInt().coerceIn(1, max),
+                (playerVolume * max).toInt().coerceIn(0, max),
                 0
             )
         }
@@ -351,6 +351,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // 能成功播放即证明直播间在线，及时纠正探测偶发误判
+        LaunchedEffect(playing, currentUrl) {
+            if (playing && currentUrl.isNotEmpty()) {
+                runCatching {
+                    val u = currentUrl
+                    withContext(Dispatchers.IO) {
+                        val s = db.streamDao().find(u)
+                        if (s != null && !s.online) db.streamDao().setOnline(u, true)
+                    }
+                }
+            }
+        }
         LaunchedEffect(toastText) {
             if (toastText.isNotEmpty()) {
                 delay(2200)
@@ -366,7 +378,12 @@ class MainActivity : ComponentActivity() {
             val entity = StreamEntity(url, StreamTools.extractRoom(url), proto)
             scope.launch(Dispatchers.IO) {
                 db.streamDao().insert(entity)
-                db.streamDao().setOnline(url, StreamTools.probeOnline(url, proto))
+                var online = StreamTools.probeOnline(url, proto)
+                if (!online) {
+                    delay(700)
+                    online = StreamTools.probeOnline(url, proto)
+                }
+                db.streamDao().setOnline(url, online)
             }
         }
 
@@ -493,7 +510,7 @@ class MainActivity : ComponentActivity() {
         ) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
                 when (tab) {
-                    "local" -> LocalScreen(
+                    "local", "local-folder" -> LocalScreen(
                         accent = accent,
                         currentFolder = localFolder,
                         onFolderChange = { folder ->
@@ -600,7 +617,6 @@ class MainActivity : ComponentActivity() {
                                     if (d > 0 && d != Long.MAX_VALUE) c.seekTo((d * p).toLong())
                                 }
                             },
-                            onQuality = { q -> toast("清晰度：$q${if (currentIsLive) "（HLS 自适应）" else ""}") },
                             onCopyUrl = { ClipboardMonitor.writeSilently(context, currentUrl); toast("已复制当前直播流地址") },
                             onCopyRoom = { ClipboardMonitor.writeSilently(context, currentTitle); toast("已复制房间号 $currentTitle") },
                             onInfo = {

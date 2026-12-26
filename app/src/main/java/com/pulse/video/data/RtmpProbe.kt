@@ -7,6 +7,8 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.Locale
+import javax.net.ssl.SSLSocketFactory
 
 /**
  * RTMP 直播间真实在线探测。
@@ -16,15 +18,18 @@ import java.net.Socket
  */
 object RtmpProbe {
 
-    fun probe(url: String, timeoutMs: Int = 3500): Boolean {
+    fun probe(url: String, timeoutMs: Int = 4500): Boolean {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         val host = uri.host ?: return false
-        val port = if (uri.port > 0) uri.port else 1935
+        val secure = uri.scheme?.lowercase(Locale.US) == "rtmps"
+        val port = if (uri.port > 0) uri.port else if (secure) 443 else 1935
+        val scheme = if (secure) "rtmps" else "rtmp"
         val segments = uri.pathSegments.filter { it.isNotBlank() }
         val app = segments.firstOrNull() ?: "live"
         val playPath = if (segments.size > 1) segments.drop(1).joinToString("/") else segments.firstOrNull() ?: "live"
         return runCatching {
-            Socket().use { sock ->
+            val sock = if (secure) SSLSocketFactory.getDefault().createSocket() else Socket()
+            sock.use {
                 sock.connect(InetSocketAddress(host, port), timeoutMs)
                 sock.soTimeout = timeoutMs
                 val out = sock.getOutputStream()
@@ -43,10 +48,13 @@ object RtmpProbe {
                 out.flush()
 
                 val reader = ChunkReader(input)
-                // connect
-                sendCommand(out, 3, 0, amf0Connect(app, "rtmp://$host:$port/$app"))
+                // connect：成功响应为 ["_result", txn, { "code": "NetConnection.Connect.Success" }]
+                sendCommand(out, 3, 0, amf0Connect(app, "$scheme://$host:$port/$app"))
                 val connectOk = waitFor(reader) { vals ->
-                    vals.firstOrNull() == "_result" && vals.any { it is String && it == "NetConnection.Connect.Success" }
+                    vals.firstOrNull() == "_result" &&
+                        (hasText(vals, "NetConnection.Connect.Success") ||
+                            hasText(vals, "NetConnection.Connect.Succeeded") ||
+                            !vals.any { it is Map<*, *> })
                 }
                 if (connectOk != true) return@use false
 
@@ -60,7 +68,8 @@ object RtmpProbe {
                     val vals = amf0Decode(msg.data)
                     if (vals.firstOrNull() == "_error") return@use false
                     if (vals.firstOrNull() == "_result") {
-                        streamId = vals.filterIsInstance<Double>().firstOrNull()?.toInt() ?: 1
+                        // _result 参数为 ["_result", transactionId, null, streamId]，需取末尾的 streamId
+                        streamId = vals.filterIsInstance<Double>().lastOrNull()?.toInt() ?: 1
                         break
                     }
                 }
@@ -78,9 +87,9 @@ object RtmpProbe {
                         20.toByte(), 18.toByte() -> {
                             val text = String(msg.data, Charsets.ISO_8859_1)
                             if (text.contains("NetStream.Play.Start") || text.contains("NetStream.Playing")) return@use true
+                            // NetStream.Play.Reset 常见于 CDN 正常推流前的重置通知，不能判为离线
                             if (text.contains("NetStream.Play.Stop") || text.contains("NetStream.Play.UnpublishNotify") ||
-                                text.contains("NetStream.Play.StreamNotFound") || text.contains("NetStream.Play.Failed") ||
-                                text.contains("NetStream.Play.Reset")
+                                text.contains("NetStream.Play.StreamNotFound") || text.contains("NetStream.Play.Failed")
                             ) return@use false
                         }
                     }
@@ -90,8 +99,18 @@ object RtmpProbe {
         }.getOrDefault(false)
     }
 
+    /** 递归查找 AMF0 解码结果（含嵌套 Object / ECMA Array）中的状态文本 */
+    private fun hasText(value: Any?, needle: String): Boolean = when (value) {
+        is String -> value.contains(needle, ignoreCase = true)
+        is Map<*, *> -> value.values.any { hasText(it, needle) }
+        is List<*> -> value.any { hasText(it, needle) }
+        else -> false
+    }
+
+    private fun hasText(values: List<Any?>, needle: String): Boolean = values.any { hasText(it, needle) }
+
     private fun waitFor(reader: ChunkReader, predicate: (List<Any?>) -> Boolean): Boolean? {
-        val deadline = System.currentTimeMillis() + 3500
+        val deadline = System.currentTimeMillis() + 4500
         while (System.currentTimeMillis() < deadline) {
             val msg = reader.readMessage() ?: return false
             if (msg.typeId != 20.toByte()) continue

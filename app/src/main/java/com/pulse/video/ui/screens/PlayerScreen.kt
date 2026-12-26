@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FiberManualRecord
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -62,10 +61,10 @@ import kotlin.math.abs
 
 /**
  * 全屏播放页（对齐原型 v13）：
- * - 原始比例铺满，无独立底栏；进度条与播放/清晰度/旋转悬浮覆盖在画面上
- * - 无全屏按钮；点「旋转」切换横竖屏
- * - 任意点击唤醒控件，3 秒无操作自动隐藏顶部名称与右侧操作、底部悬浮控件、中央播放键
- * - 左半屏上下滑调亮度，右半屏上下滑调音量；单击暂停/继续
+ * - 原始比例铺满，无独立底栏；进度条与播放/旋转悬浮覆盖在画面上
+ * - 无全屏、无清晰度按钮；点「旋转」切换横竖屏
+ * - 任意点击唤醒控件（点击画面不暂停），3 秒无操作自动隐藏顶部名称与右侧操作、底部悬浮控件、中央播放键
+ * - 左半屏上下滑调亮度（最低可到 0%），右半屏上下滑调音量（最低可到 0%）
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -85,7 +84,6 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
     onSeek: (Float) -> Unit,
-    onQuality: (String) -> Unit,
     onCopyUrl: () -> Unit,
     onCopyRoom: () -> Unit,
     onInfo: () -> Unit,
@@ -97,7 +95,6 @@ fun PlayerScreen(
     var uiVisible by remember { mutableStateOf(true) }
     var lastInteraction by remember { mutableStateOf(0L) }
     var hud by remember { mutableStateOf<String?>(null) }
-    var qualityOpen by remember { mutableStateOf(false) }
     val brightState = rememberUpdatedState(brightness)
     val volState = rememberUpdatedState(volume)
 
@@ -106,12 +103,10 @@ fun PlayerScreen(
         lastInteraction = System.currentTimeMillis()
     }
 
-    LaunchedEffect(lastInteraction, qualityOpen) {
+    LaunchedEffect(lastInteraction) {
         uiVisible = true
-        if (!qualityOpen) {
-            delay(3000)
-            uiVisible = false
-        }
+        delay(3000)
+        uiVisible = false
     }
     LaunchedEffect(hud) {
         if (hud != null) {
@@ -157,7 +152,7 @@ fun PlayerScreen(
             }
         }
 
-        // 手势层：左半屏亮度 / 右半屏音量 / 单击播放暂停
+        // 手势层：左半屏亮度 / 右半屏音量 / 单击仅唤醒控件
         Box(
             Modifier.matchParentSize().pointerInput(Unit) {
                 val br = brightState
@@ -184,16 +179,12 @@ fun PlayerScreen(
                                     onBrightness(next)
                                     hud = "亮度 ${(next * 100).toInt()}%"
                                 } else {
-                                    val next = (startV + dy / 220f).coerceIn(0.05f, 1f)
+                                    val next = (startV + dy / 220f).coerceIn(0f, 1f)
                                     onVolume(next)
                                     hud = "音量 ${(next * 100).toInt()}%"
                                 }
                             }
                             if (ev.changes.all { !it.pressed }) break
-                        }
-                        if (!dragging) {
-                            wake()
-                            onTogglePlay()
                         }
                     }
                 }
@@ -268,33 +259,6 @@ fun PlayerScreen(
             }
         }
 
-        // 清晰度选项面板（悬浮在底部控件上方）
-        if (qualityOpen) {
-            Column(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 118.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF121C30).copy(alpha = 0.96f))
-                    .border(1.dp, PulseColors.Line, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Text("清晰度", color = PulseColors.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("自动", "1080P", "720P", "480P").forEach { q ->
-                        Box(
-                            Modifier.clip(RoundedCornerShape(9.dp))
-                                .background(PulseColors.Surface2)
-                                .border(1.dp, PulseColors.Line, RoundedCornerShape(9.dp))
-                                .clickable { wake(); onQuality(q); qualityOpen = false }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(q, color = PulseColors.Text, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-        }
-
         // 底部悬浮控件：直接叠加在视频上，不占用独立区域
         Column(
             Modifier.fillMaxWidth().align(Alignment.BottomStart).graphicsLayer { alpha = uiAlpha }
@@ -340,11 +304,10 @@ fun PlayerScreen(
                     Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null,
                         tint = Color(0xFF04101B), modifier = Modifier.size(23.dp))
                 }
-                PlayerIcon(Color.White, Icons.Rounded.HighQuality) { wake(); qualityOpen = true }
                 PlayerIcon(Color.White, Icons.Rounded.ScreenRotation) { wake(); onRotate() }
             }
             Spacer(Modifier.height(9.dp))
-            Text("左侧上下滑调亮度 · 右侧上下滑调音量 · 单击暂停 · 点旋转切换横竖屏 · 无操作 3 秒自动隐藏",
+            Text("左侧上下滑调亮度 · 右侧上下滑调音量 · 点旋转切换横竖屏 · 无操作 3 秒自动隐藏",
                 color = Color(0xFF63779C), fontSize = 9.5.sp, modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center)
         }

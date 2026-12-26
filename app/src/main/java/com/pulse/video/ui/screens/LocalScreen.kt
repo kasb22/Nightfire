@@ -153,7 +153,7 @@ fun LocalScreen(
             Spacer(Modifier.height(10.dp))
         }
 
-        item {
+        if (currentFolder == null) item {
             // 扫描卡片（对齐原型 scan-card）
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(PulseColors.Surface2)
@@ -211,7 +211,7 @@ fun LocalScreen(
             Spacer(Modifier.height(10.dp))
         }
 
-        item {
+        if (currentFolder == null) item {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)

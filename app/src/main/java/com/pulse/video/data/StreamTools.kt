@@ -8,6 +8,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import javax.net.ssl.SSLSocketFactory
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,23 +68,25 @@ object StreamTools {
             when (protocol) {
                 "HLS" -> {
                     val client = OkHttpClient.Builder()
-                        .callTimeout(4, TimeUnit.SECONDS)
-                        .connectTimeout(3, TimeUnit.SECONDS)
+                        .callTimeout(5, TimeUnit.SECONDS)
+                        .connectTimeout(4, TimeUnit.SECONDS)
                         .build()
                     val req = Request.Builder().url(url).get().build()
                     client.newCall(req).execute().use { resp ->
                         if (resp.code !in 200..399) return@use false
                         val body = resp.body?.string().orEmpty()
-                        body.contains("#EXTM3U") &&
-                            (body.contains("#EXTINF") || body.contains("#EXT-X-STREAM-INF"))
+                        // 只要能拉到合法 m3u8 清单即视为在线，兼容主清单与极简直播清单
+                        body.trimStart().startsWith("#EXTM3U") || body.contains("#EXTM3U")
                     }
                 }
                 "RTMP" -> RtmpProbe.probe(url)
                 "RTSP" -> {
                     val port = if (uri.port > 0) uri.port else 554
-                    Socket().use { sock ->
-                        sock.connect(InetSocketAddress(host, port), 2500)
-                        sock.soTimeout = 2500
+                    val secure = uri.scheme?.lowercase(Locale.US) == "rtsps"
+                    val sock = if (secure) SSLSocketFactory.getDefault().createSocket() else Socket()
+                    sock.use {
+                        sock.connect(InetSocketAddress(host, port), 3500)
+                        sock.soTimeout = 3500
                         val req = "DESCRIBE $url RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\nUser-Agent: PulsePlayer\r\n\r\n"
                         sock.getOutputStream().write(req.toByteArray(Charsets.US_ASCII))
                         sock.getOutputStream().flush()
