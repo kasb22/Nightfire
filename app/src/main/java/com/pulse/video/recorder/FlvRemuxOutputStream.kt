@@ -69,10 +69,14 @@ class FlvRemuxOutputStream(
     )
 
     /** 当前已落盘的真实字节数，供录制列表实时显示大小 */
-    fun writtenBytes(): Long = when {
-        mp4Fd != null -> runCatching { Os.fstat(mp4Fd.fileDescriptor).st_size }.getOrDefault(0L)
-        tempFile != null -> runCatching { tempFile.length() }.getOrDefault(0L)
-        else -> 0L
+    fun writtenBytes(): Long {
+        val fd = mp4Fd
+        val file = tempFile
+        return when {
+            fd != null -> runCatching { Os.fstat(fd.fileDescriptor).st_size }.getOrDefault(0L)
+            file != null -> runCatching { file.length() }.getOrDefault(0L)
+            else -> 0L
+        }
     }
 
     override fun write(b: Int) {
