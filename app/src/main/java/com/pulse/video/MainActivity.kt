@@ -63,6 +63,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import com.pulse.video.data.ClipboardMonitor
 import com.pulse.video.data.Prefs
+import com.pulse.video.data.PreviewStore
+import com.pulse.video.data.StreamProbe
 import com.pulse.video.data.StreamTools
 import com.pulse.video.data.db.RecordEntity
 import com.pulse.video.data.db.StreamEntity
@@ -85,6 +87,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
@@ -116,6 +119,7 @@ class MainActivity : ComponentActivity() {
     /** 全局页面栈：根页 3 秒内连按两次系统返回退出应用；二级页逐级退回；播放页返回只退出播放 */
     private val pageStack: SnapshotStateList<String> = mutableStateListOf("local")
     private var lastBackAt = 0L
+    private val autoProbeRunning = AtomicBoolean(false)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -174,7 +178,9 @@ class MainActivity : ComponentActivity() {
                 if (proto == "UNKNOWN") return@forEach
                 val entity = StreamEntity(url, StreamTools.extractRoom(url), proto)
                 dao.insert(entity)
-                dao.setOnline(url, StreamTools.probeOnline(url, proto))
+                val r = StreamProbe.check(this@MainActivity, url, wasOnline = false)
+                dao.setOnline(url, r.online)
+                r.preview?.let { PreviewStore.save(this@MainActivity, url, it) }
                 imported++
             }
             if (imported > 0) {
@@ -339,13 +345,22 @@ class MainActivity : ComponentActivity() {
                     val d = c.duration
                     durationMs = if (d > 0 && d != Long.MAX_VALUE) d else 0L
                 }
-                if (now - lastCheck > 30_000) {
+                if (now - lastCheck > 45_000 && autoProbeRunning.compareAndSet(false, true)) {
                     lastCheck = now
                     scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            PulseApp.db(context).streamDao().observeAll().first().forEach { s ->
-                                db.streamDao().setOnline(s.url, StreamTools.probeOnline(s.url, s.protocol))
+                        try {
+                            val all = db.streamDao().observeAll().first()
+                            all.forEach { s ->
+                                val r = StreamProbe.check(context, s.url, wasOnline = s.online, timeoutMs = 6500)
+                                if (!r.timedOut) {
+                                    db.streamDao().setOnline(s.url, r.online)
+                                    if (!r.online) PreviewStore.delete(context, s.url)
+                                }
+                                r.preview?.let { PreviewStore.save(context, s.url, it) }
                             }
+                        } catch (_: Exception) {
+                        } finally {
+                            autoProbeRunning.set(false)
                         }
                     }
                 }
@@ -378,12 +393,9 @@ class MainActivity : ComponentActivity() {
             val entity = StreamEntity(url, StreamTools.extractRoom(url), proto)
             scope.launch(Dispatchers.IO) {
                 db.streamDao().insert(entity)
-                var online = StreamTools.probeOnline(url, proto)
-                if (!online) {
-                    delay(700)
-                    online = StreamTools.probeOnline(url, proto)
-                }
-                db.streamDao().setOnline(url, online)
+                val r = StreamProbe.check(context, url, wasOnline = false)
+                db.streamDao().setOnline(url, r.online)
+                r.preview?.let { PreviewStore.save(context, url, it) }
             }
         }
 
@@ -441,7 +453,11 @@ class MainActivity : ComponentActivity() {
             scope.launch(Dispatchers.IO) {
                 val all = PulseApp.db(context).streamDao().observeAll().first()
                 all.forEach { s ->
-                    db.streamDao().setOnline(s.url, StreamTools.probeOnline(s.url, s.protocol))
+                    val r = StreamProbe.check(context, s.url, wasOnline = s.online)
+                    val online = if (r.timedOut) s.online else r.online
+                    db.streamDao().setOnline(s.url, online)
+                    if (!online) PreviewStore.delete(context, s.url)
+                    r.preview?.let { PreviewStore.save(context, s.url, it) }
                 }
                 withContext(Dispatchers.Main) {
                     checkingStatus = false
@@ -546,7 +562,9 @@ class MainActivity : ComponentActivity() {
                                 scope.launch(Dispatchers.IO) {
                                     db.streamDao().insert(StreamEntity(url, StreamTools.extractRoom(url), proto))
                                     db.streamDao().setFavorite(url, true)
-                                    db.streamDao().setOnline(url, StreamTools.probeOnline(url, proto))
+                                    val r = StreamProbe.check(context, url, wasOnline = false)
+                                    db.streamDao().setOnline(url, r.online)
+                                    r.preview?.let { PreviewStore.save(context, url, it) }
                                     withContext(Dispatchers.Main) { toast("已加入收藏") }
                                 }
                             }
@@ -630,7 +648,10 @@ class MainActivity : ComponentActivity() {
                             },
                             onRotate = { toggleRotate() },
                             onBrightness = { setBrightness(it) },
-                            onVolume = { setVolume(it) }
+                            onVolume = { setVolume(it) },
+                            onCapturePreview = { bmp ->
+                                if (currentUrl.isNotEmpty()) PreviewStore.save(context, currentUrl, bmp)
+                            }
                         )
                     }
                     "settings" -> SettingsScreen(

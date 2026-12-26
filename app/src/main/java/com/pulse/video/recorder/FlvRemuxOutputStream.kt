@@ -50,7 +50,7 @@ class FlvRemuxOutputStream(
     private var lastTsVideoMs = -1L
     private var lastTsAudioMs = -1L
     private var spsPpsAnnexB: ByteArray? = null
-    private val firstDataAt = System.currentTimeMillis()
+    private var firstDataAt = 0L
 
     /** 降级缓存模式（无法直接拿到可写 FD 时使用） */
     constructor(context: Context, target: OutputStream, format: String) : this(
@@ -141,21 +141,24 @@ class FlvRemuxOutputStream(
                 ((bytes[sig + 6].toInt() and 0xFF) shl 16) or
                 ((bytes[sig + 7].toInt() and 0xFF) shl 8) or
                 (bytes[sig + 8].toInt() and 0xFF)
-            pos = sig + max(9, dataOffset)
+            // FLV Header(9) 之后是 PreviousTagSize0(4)，随后才是第一个 Tag 的 11 字节头
+            pos = sig + max(9, dataOffset) + 4
             headerSkipped = true
         }
         while (pos + 11 <= bytes.size) {
-            val dataSize = ((bytes[pos + 5].toInt() and 0xFF) shl 16) or ((bytes[pos + 6].toInt() and 0xFF) shl 8) or
-                (bytes[pos + 7].toInt() and 0xFF)
-            val total = 11 + dataSize + 4
+            // 标准 FLV Tag 头 11 字节：Type(1) + DataSize(3) + Timestamp(3) + TimestampExt(1) + StreamID(3)
+            val tagType = bytes[pos].toInt() and 0xFF
+            val dataSize = ((bytes[pos + 1].toInt() and 0xFF) shl 16) or
+                ((bytes[pos + 2].toInt() and 0xFF) shl 8) or (bytes[pos + 3].toInt() and 0xFF)
+            val total = 11 + dataSize + 4 // 末尾 4 字节为 PreviousTagSizeN
             if (pos + total > bytes.size) break
-            val tagType = bytes[pos + 4].toInt() and 0xFF
-            val ts = ((bytes[pos + 8].toInt() and 0xFF) shl 16) or ((bytes[pos + 9].toInt() and 0xFF) shl 8) or
-                (bytes[pos + 10].toInt() and 0xFF)
-            val tsExt = bytes[pos + 11].toInt() and 0xFF
+            val ts = ((bytes[pos + 4].toInt() and 0xFF) shl 16) or
+                ((bytes[pos + 5].toInt() and 0xFF) shl 8) or (bytes[pos + 6].toInt() and 0xFF)
+            val tsExt = bytes[pos + 7].toInt() and 0xFF
             val tsMs = (tsExt.toLong() shl 24) or ts.toLong()
-            val data = bytes.copyOfRange(pos + 15, pos + 15 + dataSize)
+            val data = bytes.copyOfRange(pos + 11, pos + 11 + dataSize)
             pos += total
+            if (firstDataAt == 0L) firstDataAt = System.currentTimeMillis()
             when (tagType) {
                 8 -> handleAudio(data, tsMs)
                 9 -> handleVideo(data, tsMs)
@@ -168,7 +171,7 @@ class FlvRemuxOutputStream(
         if (started) return
         val v = videoCsd
         val a = audioCsd
-        val timeout = System.currentTimeMillis() - firstDataAt > 1800
+        val timeout = firstDataAt > 0 && System.currentTimeMillis() - firstDataAt > 1800
         if (v == null && a == null) return
         if (!timeout && !(v != null && a != null)) return
 

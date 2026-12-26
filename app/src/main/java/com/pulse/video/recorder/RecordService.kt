@@ -19,6 +19,8 @@ import androidx.media3.common.util.UnstableApi
 import com.pulse.video.MainActivity
 import com.pulse.video.PulseApp
 import com.pulse.video.data.Prefs
+import com.pulse.video.data.PreviewStore
+import com.pulse.video.data.StreamProbe
 import com.pulse.video.data.StreamTools
 import com.pulse.video.data.db.RecordEntity
 import com.pulse.video.data.db.StreamEntity
@@ -262,7 +264,9 @@ class RecordService : Service() {
                 if (!Prefs.effFollow(this@RecordService, url) || !Prefs.bgRecord(this@RecordService)) {
                     break
                 }
-                if (StreamTools.probeOnline(url, protocol)) {
+                val r = StreamProbe.check(this@RecordService, url, wasOnline = false, timeoutMs = 6500)
+                if (r.online) {
+                    r.preview?.let { PreviewStore.save(this@RecordService, url, it) }
                     RecorderRegistry.unmarkWaiting(url)
                     startOne(url, room, protocol)
                     break

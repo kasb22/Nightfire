@@ -1,5 +1,6 @@
 package com.pulse.video.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,12 +36,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pulse.video.data.PreviewStore
 import com.pulse.video.data.StreamTools
 import com.pulse.video.data.db.StreamEntity
 import com.pulse.video.ui.theme.PulseColors
@@ -251,8 +255,13 @@ fun StreamCard(
     onCopyRoom: () -> Unit,
     onRec: () -> Unit
 ) {
+    val context = LocalContext.current
+    val previewVersion by PreviewStore.version
     val (c1, c2) = thumbColors(s.url)
     val online = s.online
+    val preview = remember(s.url, online, previewVersion) {
+        if (online) PreviewStore.load(context, s.url) else null
+    }
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -268,7 +277,12 @@ fun StreamCard(
                 .clickable(onClick = onPlay)
         ) {
             if (online) {
-                LiveScanline()
+                if (preview != null) {
+                    // 真实直播首帧画面（由 ExoPlayer 探测或播放时截取）
+                    Image(bitmap = preview.asImageBitmap(), contentDescription = null,
+                        contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                    LiveScanline()
+                }
                 Box(Modifier.matchParentSize().background(
                     Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))
                 ))
@@ -278,7 +292,10 @@ fun StreamCard(
                     .align(Alignment.Center), contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
                 }
-                Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) { LivePreviewTag(accent) }
+                Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
+                    if (preview != null) LivePreviewTag(accent)
+                    else Text("预览加载中", color = Color.White, fontSize = 8.sp)
+                }
             } else {
                 Column(
                     Modifier.matchParentSize(),

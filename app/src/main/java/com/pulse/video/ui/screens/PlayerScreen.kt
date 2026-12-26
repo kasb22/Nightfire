@@ -1,5 +1,7 @@
 package com.pulse.video.ui.screens
 
+import android.graphics.Bitmap
+import android.view.TextureView
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -90,9 +92,11 @@ fun PlayerScreen(
     onRecToggle: () -> Unit,
     onRotate: () -> Unit,
     onBrightness: (Float) -> Unit,
-    onVolume: (Float) -> Unit
+    onVolume: (Float) -> Unit,
+    onCapturePreview: (Bitmap) -> Unit
 ) {
     var uiVisible by remember { mutableStateOf(true) }
+    var textureView by remember { mutableStateOf<TextureView?>(null) }
     var lastInteraction by remember { mutableStateOf(0L) }
     var hud by remember { mutableStateOf<String?>(null) }
     val brightState = rememberUpdatedState(brightness)
@@ -114,6 +118,17 @@ fun PlayerScreen(
             hud = null
         }
     }
+    // 播放开始后截取真实画面作为直播流卡片预览
+    LaunchedEffect(player, title, textureView) {
+        val tv = textureView ?: return@LaunchedEffect
+        delay(1500)
+        var frame = runCatching { tv.getBitmap(480, 270) }.getOrNull()
+        if (frame == null) {
+            delay(1500)
+            frame = runCatching { tv.getBitmap(480, 270) }.getOrNull()
+        }
+        if (frame != null) onCapturePreview(frame)
+    }
 
     val uiAlpha by animateFloatAsState(
         targetValue = if (uiVisible) 1f else 0f,
@@ -128,6 +143,7 @@ fun PlayerScreen(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         useController = false
+                        setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -135,7 +151,10 @@ fun PlayerScreen(
                         )
                     }
                 },
-                update = { view -> view.player = player },
+                update = { view ->
+                    view.player = player
+                    textureView = view.videoView as? TextureView
+                },
                 modifier = Modifier.fillMaxSize()
             )
         } else {
