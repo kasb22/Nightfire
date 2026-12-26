@@ -1,6 +1,7 @@
 package com.pulse.video.ui.screens
 
 import android.graphics.Bitmap
+import android.view.LayoutInflater
 import android.view.TextureView
 import android.view.ViewGroup
 import androidx.compose.animation.core.animateFloatAsState
@@ -57,6 +58,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.pulse.video.R
 import com.pulse.video.ui.theme.PulseColors
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -141,9 +143,8 @@ fun PlayerScreen(
         if (player != null) {
             AndroidView(
                 factory = { ctx ->
-                    PlayerView(ctx).apply {
+                    (LayoutInflater.from(ctx).inflate(R.layout.nf_player_view, null) as PlayerView).apply {
                         useController = false
-                        setSurfaceType(PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
                         resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -153,7 +154,7 @@ fun PlayerScreen(
                 },
                 update = { view ->
                     view.player = player
-                    textureView = view.videoView as? TextureView
+                    textureView = view.videoSurfaceView as? TextureView
                 },
                 modifier = Modifier.fillMaxSize()
             )
